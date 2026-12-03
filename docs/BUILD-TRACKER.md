@@ -100,6 +100,6 @@ Default: `claude --continue` (same folder) or `claude --resume`. In a fresh sess
   - Ashby: after a seen submit, the form vanishing for 3 s (same URL) counts as success; broader phrases. A failed submit (form stays) logs nothing.
   - Detector: reads open shadow DOM (and closed, in Firefox), re-checks every second while armed.
   - Queue: retries every 5 min (`alarms` permission), on startup, on token refresh, and after any successful save. A database that rejects a new source (check violation) saves it as `manual` instead of jamming the queue.
-  - Migration `20261203000000_more_sources.sql` widens the `source` check. **Not pushed yet** (`supabase db push`); until then new-site rows save as `manual`.
-  - e2e: Firefox 28/29, Chrome 25/26; the one failure in each is the unpushed migration (`source` comes back `manual`).
+  - Migration `20261203000000_more_sources.sql` widens the `source` check. Pushed 2026-12-03.
+  - e2e: Firefox 29/29 after the migration push (Chrome 25/26 before it, the one failure being the migration).
 
