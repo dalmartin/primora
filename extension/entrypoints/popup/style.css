@@ -26,3 +26,5 @@ p { margin: 0; }
 .app-company { font-weight: 600; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
 .app-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+
+.site-access { margin-bottom: 10px; }

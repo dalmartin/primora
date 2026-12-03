@@ -4,7 +4,19 @@
 export const TABLE = 'job_applications';
 
 export type Status = 'applied' | 'oa' | 'interview' | 'offer' | 'rejected' | 'ghosted';
-export type Source = 'greenhouse' | 'ashby' | 'manual';
+export type Source = 'greenhouse' | 'ashby' | 'workday' | 'eightfold' | 'indeed' | 'glassdoor' | 'manual';
+/** Sources the extension detects on its own. */
+export type AutoSource = Exclude<Source, 'manual'>;
+
+export const SOURCE_LABEL: Record<Source, string> = {
+  greenhouse: 'Greenhouse',
+  ashby: 'Ashby',
+  workday: 'Workday',
+  eightfold: 'Eightfold',
+  indeed: 'Indeed',
+  glassdoor: 'Glassdoor',
+  manual: 'manual',
+};
 
 export interface Application {
   id: string;
@@ -103,19 +115,29 @@ export function ashbyKey(org: string, jobId: string): string {
   return `ashby:${org.toLowerCase()}:${jobId.toLowerCase()}`;
 }
 
+export function workdayKey(tenant: string, jobId: string): string {
+  return `workday:${tenant.toLowerCase()}:${jobId.toLowerCase()}`;
+}
+
+export function eightfoldKey(org: string, jobId: string): string {
+  return `eightfold:${org.toLowerCase()}:${jobId}`;
+}
+
 export interface PostingRef {
-  ats: 'greenhouse' | 'ashby';
+  ats: 'greenhouse' | 'ashby' | 'workday' | 'eightfold';
   org: string;
   jobId: string;
   key: string;
   canonicalUrl: string;
+  /** Role name when the URL carries it (Workday job slugs). */
+  role?: string;
 }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 /**
- * Recognize a Greenhouse or Ashby posting from a URL (hosted board, embed iframe,
- * or confirmation page). Returns null for anything else.
+ * Recognize a Greenhouse, Ashby, Workday or Eightfold posting from a URL (hosted
+ * board, embed iframe, apply flow or confirmation page). Returns null for anything else.
  */
 export function parsePostingUrl(rawUrl: string): PostingRef | null {
   let u: URL;
@@ -160,7 +182,64 @@ export function parsePostingUrl(rawUrl: string): PostingRef | null {
     };
   }
 
+  if (/\.myworkdayjobs\.com$|\.myworkdaysite\.com$/.test(host)) return parseWorkday(u, host, parts);
+
+  // <org>.eightfold.ai/careers?pid=123 or /careers/job/123 (app. and www. are Eightfold's own).
+  const org = host.match(/^([a-z0-9-]+)\.eightfold\.ai$/)?.[1];
+  if (org && org !== 'app' && org !== 'www') {
+    const jobIdx = parts.indexOf('job');
+    const fromPath = jobIdx >= 0 ? parts[jobIdx + 1] : undefined;
+    const jobId = u.searchParams.get('pid') ?? fromPath ?? null;
+    if (!jobId || !/^\d+$/.test(jobId)) return null;
+    return {
+      ats: 'eightfold',
+      org,
+      jobId,
+      key: eightfoldKey(org, jobId),
+      canonicalUrl: `https://${host}/careers?pid=${jobId}`,
+    };
+  }
+
   return null;
+}
+
+/**
+ * Workday:
+ *   <tenant>.wd5.myworkdayjobs.com/[en-US/]<site>/job/<location>/<Role-Slug>_<ReqId>[/apply/...]
+ *   <tenant>.wd5.myworkdayjobs.com/[en-US/]<site>/details/<Role-Slug>_<ReqId>
+ *   wd3.myworkdaysite.com/[en-US/]recruiting/<tenant>/<site>/job/<location>/<Role-Slug>_<ReqId>
+ */
+function parseWorkday(u: URL, host: string, parts: string[]): PostingRef | null {
+  let tenant: string | undefined;
+  if (host.endsWith('.myworkdaysite.com')) {
+    const r = parts.indexOf('recruiting');
+    tenant = r >= 0 ? parts[r + 1] : undefined;
+  } else {
+    tenant = host.split('.')[0];
+  }
+  const marker = parts.findIndex((p) => p === 'job' || p === 'details');
+  if (!tenant || marker < 0) return null;
+  // The slug is the first segment after the marker that ends in _<req id>.
+  let slugIdx = -1;
+  for (let i = marker + 1; i < parts.length && i <= marker + 3; i++) {
+    if (/_[A-Za-z0-9][A-Za-z0-9-]*$/.test(parts[i]!)) {
+      slugIdx = i;
+      break;
+    }
+  }
+  if (slugIdx < 0) return null;
+  const slug = decodeURIComponent(parts[slugIdx]!);
+  const cut = slug.lastIndexOf('_');
+  const jobId = slug.slice(cut + 1);
+  const role = slug.slice(0, cut).replace(/-+/g, ' ').replace(/\s+/g, ' ').trim();
+  return {
+    ats: 'workday',
+    org: tenant,
+    jobId,
+    key: workdayKey(tenant, jobId),
+    canonicalUrl: `${u.origin}/${parts.slice(0, slugIdx + 1).join('/')}`,
+    role: role || undefined,
+  };
 }
 
 /** Pull "Role" and "Company" out of a job page title, for prefilling. */
@@ -174,6 +253,8 @@ export function parseJobTitle(title: string): { role: string | null; company: st
   if (p) return { role: p[0], company: p[1] };
   p = pair(/^(.+?) @ (.+)$/); // Ashby
   if (p) return { role: p[0], company: p[1] };
+  const careersAt = t.match(/^(?:Careers|Jobs) at (.+)$/i); // Eightfold
+  if (careersAt?.[1]) return { role: null, company: careersAt[1].trim() };
   p = pair(/^(.+?) - (.+?) - (?:Lever|Workday|Careers)/i);
   if (p) return { role: p[1], company: p[0] };
   p = pair(/^(.+?) \| (.+)$/); // "Company Careers | Role" or "Role | Company"
@@ -189,7 +270,7 @@ export function parseJobTitle(title: string): { role: string | null; company: st
 export function companyFromHost(rawUrl: string): string | null {
   try {
     const host = new URL(rawUrl).hostname.replace(/^www\./, '');
-    const generic = /^(jobs|careers|boards|job-boards|apply|myworkdayjobs|wd\d+|lever|greenhouse|ashbyhq|com|io|co|org|net|ai)$/;
+    const generic = /^(jobs|careers|boards|job-boards|apply|myworkdayjobs|myworkdaysite|wd\d+|lever|greenhouse|ashbyhq|eightfold|com|io|co|org|net|ai)$/;
     const word = host.split('.').find((p) => !generic.test(p));
     return word ? word.charAt(0).toUpperCase() + word.slice(1) : null;
   } catch {

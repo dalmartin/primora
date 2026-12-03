@@ -136,6 +136,85 @@ def popup_eval(d, base, js):
     return out
 
 
+def stage(d, host, path, html):
+    """Stand-in page on a real watched host: load a static file there (no SPA to fight),
+    move to `path` with pushState, and swap in our own markup."""
+    d.get(f"https://{host}/robots.txt")
+    d.execute_script("history.pushState({}, '', arguments[0]); document.body.innerHTML = arguments[1];", path, html)
+
+
+def set_body(d, html):
+    d.execute_script("document.body.innerHTML = arguments[0];", html)
+
+
+def clear_rows(user_id):
+    requests.delete(f"{URL}/rest/v1/job_applications", headers=ADMIN, params={"user_id": f"eq.{user_id}"}).raise_for_status()
+
+
+def row_with(user_id, key):
+    return next((r for r in rows(user_id) if r["posting_key"] == key), None)
+
+
+FORM = ("<form onsubmit='return false'><input name=a><input name=b type=email><textarea name=c></textarea>"
+        "<button type=submit>Submit Application</button></form>")
+
+
+def site_checks(d, user_id):
+    """The newer watchers (2026-12-03), each on its real domain with stand-in markup."""
+    ashby_id = "34413f8d-26bf-4bbc-8ade-eb309a0e2245"
+
+    # Ashby, validation error: submit clicked, form stays -> nothing logged.
+    stage(d, "jobs.ashbyhq.com", f"/ramp/{ashby_id}/application", FORM)
+    d.find_element(By.XPATH, "//button[normalize-space()='Submit Application']").click()
+    time.sleep(6)
+    check("ashby: failed submit (form still there) logs nothing", not rows(user_id), json.dumps(rows(user_id))[:160])
+
+    # Ashby, custom thank-you text: the form vanishing counts.
+    stage(d, "jobs.ashbyhq.com", f"/ramp/{ashby_id}/application", FORM)
+    d.find_element(By.XPATH, "//button[normalize-space()='Submit Application']").click()
+    set_body(d, "<h2>Cheers! The Ramp team has it from here.</h2>")
+    got = wait_for(lambda: row_with(user_id, f"ashby:ramp:{ashby_id}"), timeout=15)
+    check("ashby: custom thank-you text (form gone) logs", got, json.dumps(got)[:200])
+
+    # Workday: only the final "Submit" arms; the slug gives the role.
+    clear_rows(user_id)
+    path = "/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Software-Engineering-Intern_JR1999999/apply/applyManually"
+    stage(d, "nvidia.wd5.myworkdayjobs.com", path, "<button>Save and Continue</button>")
+    d.find_element(By.XPATH, "//button").click()
+    set_body(d, "<p>Application submitted</p>")
+    time.sleep(4)
+    check("workday: 'Save and Continue' doesn't arm", not rows(user_id))
+    set_body(d, "<h2>Review</h2><button data-automation-id='pageFooterNextButton'>Submit</button>")
+    d.find_element(By.XPATH, "//button").click()
+    set_body(d, "<h2>Application Submitted</h2><p>Congratulations, your application has been submitted.</p>")
+    got = wait_for(lambda: row_with(user_id, "workday:nvidia:jr1999999"), timeout=15)
+    check("workday: submit logs with role from the URL",
+          got and got["role"] == "Software Engineering Intern" and got["company"] == "Nvidia", json.dumps(got)[:200])
+    check("workday: source saved as workday", got and got["source"] == "workday",
+          f"source={got and got['source']!r} (manual = DB migration 20261203 not applied)")
+
+    # Eightfold: role read from the page heading at submit time.
+    stage(d, "paypal.eightfold.ai", "/careers?pid=274904646432&domain=paypal.com",
+          "<h1>Data Science Intern</h1>" + FORM.replace("Submit Application", "Submit"))
+    d.execute_script("document.title = 'Careers at PayPal'")
+    d.find_element(By.XPATH, "//button[normalize-space()='Submit']").click()
+    set_body(d, "<p>Thank you for applying!</p>")
+    got = wait_for(lambda: row_with(user_id, "eightfold:paypal:274904646432"), timeout=15)
+    check("eightfold: submit logs with role and company",
+          got and got["role"] == "Data Science Intern" and got["company"] == "PayPal", json.dumps(got)[:200])
+
+    # Glassdoor Easy Apply -> Indeed Apply post-apply page, in another tab's worth of navigation.
+    stage(d, "www.glassdoor.com", "/job-listing/marketing-intern?jl=1009876543",
+          "<h1 id='jd-job-title-1009876543'>Marketing Intern</h1><div data-test='employer-name'>Acme Corp 4.2 ★</div>"
+          "<button>Easy Apply</button>")
+    d.find_element(By.XPATH, "//button[normalize-space()='Easy Apply']").click()
+    time.sleep(1)
+    stage(d, "smartapply.indeed.com", "/beta/indeedapply/form/post-apply", "<h1>Your application has been submitted!</h1>")
+    got = wait_for(lambda: row_with(user_id, "glassdoor:1009876543"), timeout=15)
+    check("glassdoor easy apply: logged from Indeed Apply with the Glassdoor job",
+          got and got["company"] == "Acme Corp" and got["role"] == "Marketing Intern", json.dumps(got)[:200])
+
+
 def main():
     email = f"primora-test-{secrets.token_hex(4)}@example.com"
     password = secrets.token_urlsafe(16)
@@ -249,6 +328,20 @@ def main():
             d.close()
             d.switch_to.window(MAIN["handle"])
 
+        # 9. Workday, Eightfold, Ashby custom text, Glassdoor -> Indeed Apply.
+        close_popup(d)
+        clear_rows(user_id)
+        site_checks(d, user_id)
+
+        # 10. Firefox lets people revoke site access; the popup then offers to restore it.
+        if BROWSER == "firefox":
+            gone = popup_eval(d, base, "return await api.permissions.remove({origins: ['*://*.eightfold.ai/*']});")
+            open_popup(d, base)
+            banner = wait_for(lambda: d.find_elements(By.XPATH, "//button[normalize-space()='Allow job sites']"))
+            check("site access: popup offers to restore revoked access", gone and banner, f"removed={gone!r}")
+            d.save_screenshot(str(OUT / "10-site-access.png"))
+            close_popup(d)
+
         # 8. "Open dashboard" opens the in-extension dashboard, signed in with the popup's session.
         open_popup(d, base)
         link = wait_for(lambda: d.find_elements(By.XPATH, "//a[contains(., 'Open dashboard')]"))
@@ -270,7 +363,7 @@ def main():
                 d.get(f"{base}/dashboard.html")
             check("dashboard: extension page, not localhost",
                   wait_for(lambda: d.current_url == f"{base}/dashboard.html"), d.current_url)
-            body = wait_for(lambda: email in (t := d.find_element(By.TAG_NAME, "body").text) and "Anthropic" in t and t)
+            body = wait_for(lambda: email in (t := d.find_element(By.TAG_NAME, "body").text) and "Acme Corp" in t and t)
             check("dashboard: signed in and lists applications", body, (body or "")[:120].replace("\n", " | "))
             d.save_screenshot(str(OUT / "8-dashboard.png"))
             d.find_element(By.XPATH, "//button[normalize-space()='Sign out']").click()

@@ -40,8 +40,36 @@ export default function App() {
           </span>
         )}
       </header>
+      <SiteAccess />
       {session ? <SignedIn session={session} /> : <SignIn />}
     </div>
+  );
+}
+
+/** Sites the content scripts watch, from the built manifest. */
+const WATCHED = [...new Set(browser.runtime.getManifest().content_scripts?.flatMap((c) => c.matches ?? []) ?? [])];
+
+/**
+ * Firefox lets people switch off an extension's access to sites (and may not grant it at
+ * install). Without it the watchers never run, so nothing logs; offer to turn it back on.
+ */
+function SiteAccess() {
+  const [missing, setMissing] = useState<string[]>([]);
+  const check = useCallback(async () => {
+    const has = await Promise.all(WATCHED.map((o) => browser.permissions.contains({ origins: [o] })));
+    setMissing(WATCHED.filter((_, i) => !has[i]));
+  }, []);
+  useEffect(() => void check(), [check]);
+  if (missing.length === 0) return null;
+  // Called straight from the click: browsers only show the prompt during a user action.
+  const grant = () => void browser.permissions.request({ origins: missing }).then(check);
+  return (
+    <section className="card stack site-access">
+      <p className="error">Primora can't see some job sites, so applications there won't log on their own.</p>
+      <button className="btn btn-primary" onClick={grant}>
+        Allow job sites
+      </button>
+    </section>
   );
 }
 
@@ -184,7 +212,7 @@ function SignedIn({ session }: { session: Session }) {
         {apps === null ? (
           <p className="muted">Loading…</p>
         ) : top.length === 0 ? (
-          <p className="muted">Nothing logged yet. Submit an application on Greenhouse or Ashby, or use "I applied" above.</p>
+          <p className="muted">Nothing logged yet. Apply on Greenhouse, Ashby, Workday, Eightfold, Indeed or Glassdoor Easy Apply, or use "I applied" above.</p>
         ) : (
           <ul className="list">
             {top.map((a) => (

@@ -29,7 +29,7 @@ Existing tools: Simplify autofills and has a tracker, but logging is tied to its
 ## 4. Features
 
 ### MVP
-- **FR-1 Auto-log on submit.** Detect a submitted application on Greenhouse (hosted boards and embedded iframes on company career pages) and Ashby. Log company, role, URL, date applied, source.
+- **FR-1 Auto-log on submit.** Detect a submitted application on Greenhouse (hosted boards and embedded iframes on company career pages), Ashby, Workday, Eightfold, and Indeed Apply (Indeed "Apply now" and Glassdoor "Easy Apply"; added 2026-12-03). Log company, role, URL, date applied, source.
 - **FR-2 Manual log.** "I applied" button in the popup on any page, prefilled from the page title/URL where possible. Edit and delete any application.
 - **FR-3 Statuses.** applied, OA, interview, offer, rejected, likely ghosted. Set from the dashboard or the popup.
 - **FR-4 Auto-ghost.** An application still at "applied" with no status change for N days shows as "likely ghosted." Computed when the list loads; no background job. The user can mark it "still alive" (resets the clock) or confirm it. `[ASSUMPTION: N = 30 days]`
@@ -40,7 +40,6 @@ Existing tools: Simplify autofills and has a tracker, but logging is tied to its
 ### Later
 - Reminders / "opens soon" based on last year's opening dates (the parked Phase 1 data).
 - On-page context on postings (tier, days open).
-- Workday detection.
 - Gmail outcome detection (auto OA / interview / rejection). Cut from scope 2026-10-15.
 - Export to CSV.
 

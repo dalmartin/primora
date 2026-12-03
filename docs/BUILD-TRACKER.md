@@ -35,6 +35,7 @@ Takes Primora from the existing scaffold to a launched Chrome extension + dashbo
 - [~] **1.5 Ashby detection.** Done: verified on a real Ashby posting.
 - [x] **1.6 Duplicate guard + feedback.** Same URL twice → one row; a small toast/badge confirms "Logged: Company, Role." Done: double submit gives one row and one confirmation.
 - [~] **1.7 Firefox port.** Firefox is Daniel's default browser. Build the extension for Firefox with WXT (`wxt build -b firefox`) and fix what differs from Chrome: sign-in (`chrome.identity.launchWebAuthFlow` vs `browser.identity`; the Firefox redirect URL must be allowed in Supabase), content scripts in all frames for embedded Greenhouse, storage, toast + badge. Load via `about:debugging` > This Firefox > Load Temporary Add-on. Done: email sign-in, a Greenhouse confirmation logs with a toast, duplicate guard, and popup status change all work in Firefox; the Chrome build still works. Built + passed headless (Tauros, 2026-10-15); waiting on Daniel's real Firefox.
+- [~] **1.8 More sites + missed-log fixes** (2026-12-03). Workday, Eightfold, Indeed Apply (incl. Glassdoor Easy Apply) watchers; Ashby custom thank-you text; queue retries on its own; popup restores revoked Firefox site access. Done: e2e passes on stand-in pages on the real domains; still to see on real submits.
 
 ## Phase 2 -- Dashboard
 - [x] **2.1 Applications list.** Priority sort (offer → interview → OA → applied → likely ghosted → rejected, newest first within each); auto-ghost display rule (applied + no change in 30 days). Done: renders Daniel's real applications in the right order.
@@ -91,3 +92,14 @@ Takes Primora from the existing scaffold to a launched Chrome extension + dashbo
 
 ## Resuming this build
 Default: `claude --continue` (same folder) or `claude --resume`. In a fresh session: read this tracker, skim `docs/PRD.md`, check `git log` / `git status` against what's marked done, then start at the first unchecked box. Sessions started from the Tauros vault can work here too: orient with this file first, do the work in this repo, and write durable notes back to the vault.
+- 2026-12-03: **Built 1.8** (Daniel: Workday never logged; Glassdoor / Ashby sometimes missed; add Eightfold).
+  - Causes found: no Workday watcher at all; Glassdoor Easy Apply runs on Indeed Apply (`smartapply.indeed.com`), which nothing watched; Ashby companies can rewrite the thank-you text, and the weaker phrase list missed custom ones; a failed save sat in the queue until the popup was opened; Firefox users can switch off site access, which silently stops the watchers.
+  - Workday: `*.myworkdayjobs.com` / `*.myworkdaysite.com`; key `workday:<tenant>:<req id>`, role from the URL slug. Only a button labelled "Submit" arms it (not "Save and Continue" or sign-in), then "Application submitted" / "Congratulations" text logs.
+  - Eightfold: `*.eightfold.ai`, key `eightfold:<org>:<pid>`; role read from the page heading at submit; company from "Careers at X". Its public API answers 403, so no name cleanup. Confirmation text not verified against a real submit (the apply form lazy-loads); matches the usual phrasings after a seen submit.
+  - Indeed Apply: logs on `/post-apply`. Glassdoor and Indeed job pages record the job when "Easy Apply" / "Apply now" is clicked (`lib/handoff.ts`, storage.local, 1 hour), since the apply site's URL doesn't name the job. Sources `indeed` / `glassdoor`. Selectors are best guesses from known markup; check on a real Easy Apply.
+  - Ashby: after a seen submit, the form vanishing for 3 s (same URL) counts as success; broader phrases. A failed submit (form stays) logs nothing.
+  - Detector: reads open shadow DOM (and closed, in Firefox), re-checks every second while armed.
+  - Queue: retries every 5 min (`alarms` permission), on startup, on token refresh, and after any successful save. A database that rejects a new source (check violation) saves it as `manual` instead of jamming the queue.
+  - Migration `20261203000000_more_sources.sql` widens the `source` check. **Not pushed yet** (`supabase db push`); until then new-site rows save as `manual`.
+  - e2e: Firefox 28/29, Chrome 25/26; the one failure in each is the unpushed migration (`source` comes back `manual`).
+

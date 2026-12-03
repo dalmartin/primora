@@ -5,6 +5,7 @@ import {
   GHOST_AFTER_DAYS,
   PRIORITY,
   STATUSES,
+  SOURCE_LABEL,
   STATUS_LABEL,
   TABLE,
   daysSince,
@@ -351,7 +352,7 @@ function Row({
         <span title={new Date(app.applied_at).toLocaleString()}>
           {dateFmt.format(new Date(app.applied_at))} · {days === 0 ? 'today' : `${days}d ago`}
         </span>
-        <span className="source">{app.source === 'manual' ? 'manual' : app.source}</span>
+        <span className="source">{SOURCE_LABEL[app.source] ?? app.source}</span>
       </div>
       <div className="row-actions">
         <select

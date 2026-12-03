@@ -21,10 +21,18 @@ export default defineBackground(() => {
   });
 
   supabase.auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_IN') void flushQueue();
+    if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') void flushQueue();
   });
-  void refreshBadge();
+
+  // Logs queued after a failed save retry on their own, not only when the popup opens.
+  void browser.alarms.create(RETRY_ALARM, { periodInMinutes: 5 });
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === RETRY_ALARM) void flushQueue();
+  });
+  void flushQueue().finally(refreshBadge);
 });
+
+const RETRY_ALARM = 'primora:retry-queue';
 
 /** Fill in clean company / role names from the public job-board APIs; keep page values on failure. */
 async function enrich(app: NewApplication, ref: PostingRef | null): Promise<NewApplication> {
@@ -36,7 +44,7 @@ async function enrich(app: NewApplication, ref: PostingRef | null): Promise<NewA
         const job = (await res.json()) as { title?: string; company_name?: string };
         return { ...app, role: job.title?.trim() || app.role, company: job.company_name?.trim() || app.company };
       }
-    } else {
+    } else if (ref.ats === 'ashby') {
       const res = await fetchWithTimeout(`https://api.ashbyhq.com/posting-api/job-board/${ref.org}`);
       if (res.ok) {
         const board = (await res.json()) as { jobs?: { id: string; title: string }[] };
@@ -61,10 +69,15 @@ async function fetchWithTimeout(url: string, ms = 4000): Promise<Response> {
 }
 
 async function insert(app: NewApplication, userId: string): Promise<{ duplicate: boolean }> {
-  const { data, error } = await supabase
-    .from(TABLE)
-    .upsert({ ...app, user_id: userId }, { onConflict: 'user_id,posting_key', ignoreDuplicates: true })
-    .select('id');
+  const upsert = (row: NewApplication) =>
+    supabase
+      .from(TABLE)
+      .upsert({ ...row, user_id: userId }, { onConflict: 'user_id,posting_key', ignoreDuplicates: true })
+      .select('id');
+  let { data, error } = await upsert(app);
+  // 23514 = check violation: a database that doesn't know this source yet. Save it as
+  // manual rather than leave it stuck in the queue.
+  if (error?.code === '23514' && app.source !== 'manual') ({ data, error } = await upsert({ ...app, source: 'manual' }));
   if (error) throw error;
   return { duplicate: (data ?? []).length === 0 };
 }
@@ -79,6 +92,7 @@ async function logOrQueue(app: NewApplication): Promise<LogResult> {
   try {
     const { duplicate } = await insert(app, data.session.user.id);
     await flashBadge(duplicate ? '=' : '✓');
+    void flushQueue(); // the connection works now; send anything left from before
     return { ok: true, duplicate, ...names };
   } catch (e) {
     console.error('Primora: save failed, queued', e);
@@ -99,7 +113,15 @@ async function enqueue(app: NewApplication) {
   await refreshBadge();
 }
 
-async function flushQueue(): Promise<{ saved: number; left: number }> {
+let flushing: Promise<{ saved: number; left: number }> | null = null;
+
+/** Save queued logs. Calls that overlap share one run, so nothing is sent twice. */
+function flushQueue(): Promise<{ saved: number; left: number }> {
+  flushing ??= doFlush().finally(() => (flushing = null));
+  return flushing;
+}
+
+async function doFlush(): Promise<{ saved: number; left: number }> {
   const { data } = await supabase.auth.getSession();
   const queue = await readQueue();
   if (!data.session || queue.length === 0) return { saved: 0, left: queue.length };
@@ -113,9 +135,11 @@ async function flushQueue(): Promise<{ saved: number; left: number }> {
       left.push(app);
     }
   }
-  await browser.storage.local.set({ [QUEUE_KEY]: left });
+  // Keep anything queued while this run was saving.
+  const added = (await readQueue()).filter((q) => !queue.some((o) => o.posting_key === q.posting_key));
+  await browser.storage.local.set({ [QUEUE_KEY]: [...left, ...added] });
   await refreshBadge();
-  return { saved, left: left.length };
+  return { saved, left: left.length + added.length };
 }
 
 /** "!" on the toolbar icon while logs are waiting for sign-in. */

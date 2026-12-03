@@ -1,5 +1,18 @@
 import { defineConfig } from 'wxt';
 
+/** Every site a content script runs on; keep in step with entrypoints/*.content.ts. */
+const WATCHED_SITES = [
+  '*://*.greenhouse.io/*',
+  '*://jobs.ashbyhq.com/*',
+  '*://*.myworkdayjobs.com/*',
+  '*://*.myworkdaysite.com/*',
+  '*://*.eightfold.ai/*',
+  '*://*.indeed.com/*',
+  '*://*.glassdoor.com/*',
+  '*://*.glassdoor.ca/*',
+  '*://*.glassdoor.co.uk/*',
+];
+
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -8,10 +21,13 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'Primora',
     description: 'Logs your internship applications when you submit them, and keeps the promising ones on top.',
-    // storage: session + queued logs; activeTab: prefill "I applied"; identity: Google sign-in.
-    permissions: ['storage', 'activeTab', 'identity'],
-    // Public job-board APIs, used to clean up company / role names after a submit.
-    host_permissions: ['https://boards-api.greenhouse.io/*', 'https://api.ashbyhq.com/*'],
+    // storage: session + queued logs; activeTab: prefill "I applied"; identity: Google sign-in;
+    // alarms: retry queued logs every few minutes.
+    permissions: ['storage', 'activeTab', 'identity', 'alarms'],
+    // Public job-board APIs (clean up company / role names after a submit), plus the sites the
+    // content scripts watch. Listing those here lets the popup ask for them again in Firefox,
+    // where the user can switch site access off.
+    host_permissions: ['https://boards-api.greenhouse.io/*', 'https://api.ashbyhq.com/*', ...WATCHED_SITES],
     ...(browser === 'firefox' && {
       // Primrose outline: light ink on dark toolbars (Firefox only; Chrome has no equivalent).
       action: {
