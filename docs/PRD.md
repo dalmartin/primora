@@ -36,8 +36,11 @@ Existing tools: Simplify autofills and has a tracker, but logging is tied to its
 - **FR-5 Priority sort.** One list ordered offer → interview → OA → applied → likely ghosted → rejected; newest first within each group. Search/filter by company.
 - **FR-6 Accounts.** Sign in so the extension and dashboard share data and other students can use it. `[ASSUMPTION: Google sign-in via chrome.identity.launchWebAuthFlow + Supabase OAuth; email + password as the fallback if that fights back]`
 - **FR-7 Duplicate guard.** Submitting twice on the same posting URL doesn't create two rows.
+- **FR-8 Resumes** (added 2026-12-04). Store the resume used in each application: captured from the application form on submit (cover letters, transcripts and the like skipped), or added from the post-submit toast or the dashboard. One stored copy per distinct file (same bytes = same resume). The dashboard lists each version with how many applications used it.
 
 ### Later
+- Resume results: outcomes per resume version (OA / interview rate).
+- Resume history, git-style: names ("SWE resume"), which version replaced which, what changed between versions, going back. Needs the text pulled out of each file; that also lets a re-exported but unchanged PDF count as the same resume (today it counts as new, since export dates are inside the file).
 - Reminders / "opens soon" based on last year's opening dates (the parked Phase 1 data).
 - On-page context on postings (tier, days open).
 - Gmail outcome detection (auto OA / interview / rejection). Cut from scope 2026-10-15.

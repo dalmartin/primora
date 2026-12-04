@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import {
@@ -18,6 +18,15 @@ import {
   type Status,
 } from '../../../shared/applications';
 import { THEMES, applyTheme, savedTheme, type ThemeName } from '../../../shared/theme';
+import {
+  MAX_RESUME_BYTES,
+  RESUMES_TABLE,
+  RESUME_ACCEPT,
+  formatSize,
+  resumeMime,
+  type Resume,
+} from '../../../shared/resumes';
+import { resumeUrl, saveResume } from '@/lib/resumes';
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -108,15 +117,42 @@ function Dashboard({ session }: { session: Session }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Status | 'all'>('all');
   const [adding, setAdding] = useState(false);
+  const [resumes, setResumes] = useState<Resume[]>([]);
+  const [showResumes, setShowResumes] = useState(false);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from(TABLE).select('*');
-    if (error) setError(error.message);
+    const [a, r] = await Promise.all([
+      supabase.from(TABLE).select('*'),
+      supabase.from(RESUMES_TABLE).select('*').order('created_at', { ascending: false }),
+    ]);
+    if (a.error || r.error) setError((a.error ?? r.error)!.message);
     else {
       setError(null);
-      setApps(data as Application[]);
+      setApps(a.data as Application[]);
+      setResumes(r.data as Resume[]);
     }
   }, []);
+
+  const resumeById = useMemo(() => new Map(resumes.map((r) => [r.id, r])), [resumes]);
+  const usage = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const a of apps ?? []) if (a.resume_id) n.set(a.resume_id, (n.get(a.resume_id) ?? 0) + 1);
+    return n;
+  }, [apps]);
+
+  /** Save the file (once per distinct file) and point the application at it. */
+  const attachResume = async (appId: string, file: File): Promise<string | null> => {
+    const mime = resumeMime(file.name, file.type);
+    if (!mime || file.size === 0 || file.size > MAX_RESUME_BYTES) return 'Pick a PDF or Word file under 10 MB.';
+    try {
+      const r = await saveResume(session.user.id, { bytes: new Uint8Array(await file.arrayBuffer()), name: file.name, mime });
+      setResumes((prev) => (prev.some((x) => x.id === r.id) ? prev : [r, ...prev]));
+      await patch(appId, { resume_id: r.id });
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -198,10 +234,15 @@ function Dashboard({ session }: { session: Session }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <button className={`btn ${showResumes ? 'chip-on' : ''}`} onClick={() => setShowResumes(!showResumes)}>
+          Resumes <b>{resumes.length}</b>
+        </button>
         <button className="btn btn-primary" onClick={() => setAdding(true)} disabled={adding}>
           + Add application
         </button>
       </div>
+
+      {showResumes && <ResumeList resumes={resumes} usage={usage} />}
 
       {error && <p className="error">{error}</p>}
 
@@ -247,7 +288,15 @@ function Dashboard({ session }: { session: Session }) {
             </h2>
             <ul className="rows">
               {g.apps.map((a) => (
-                <Row key={a.id} app={a} onStatus={setStatus} onPatch={patch} onDelete={remove} />
+                <Row
+                  key={a.id}
+                  app={a}
+                  resume={a.resume_id ? resumeById.get(a.resume_id) : undefined}
+                  onStatus={setStatus}
+                  onPatch={patch}
+                  onDelete={remove}
+                  onAttach={attachResume}
+                />
               ))}
             </ul>
           </section>
@@ -284,8 +333,9 @@ function EmptyState() {
     <div className="card empty">
       <h2>No applications yet</h2>
       <p className="muted">
-        With the extension installed, submit an application on a Greenhouse or Ashby page and it shows up here on its
-        own. Anywhere else, click the Primora icon and hit "I applied". You can also add one by hand above.
+        With the extension installed, submit an application on Greenhouse, Ashby, Workday, Eightfold, Indeed or
+        Glassdoor Easy Apply and it shows up here on its own, with the resume you uploaded. Anywhere else, click the
+        Primora icon and hit "I applied". You can also add one by hand above.
       </p>
     </div>
   );
@@ -293,16 +343,88 @@ function EmptyState() {
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
+/** Open a stored resume in a new tab (a short-lived signed link). */
+async function openResume(r: Resume) {
+  try {
+    await browser.tabs.create({ url: await resumeUrl(r) });
+  } catch (e) {
+    alert(`Couldn't open ${r.file_name}: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+function ResumeList({ resumes, usage }: { resumes: Resume[]; usage: Map<string, number> }) {
+  return (
+    <section className="card resume-list">
+      <h2>Resumes</h2>
+      {resumes.length === 0 ? (
+        <p className="muted">
+          None yet. The resume you upload on an application form is saved here when you submit, once per distinct file.
+        </p>
+      ) : (
+        <ul>
+          {resumes.map((r) => {
+            const n = usage.get(r.id) ?? 0;
+            return (
+              <li key={r.id}>
+                <button className="link-btn" onClick={() => openResume(r)} title="Open">
+                  {r.file_name}
+                </button>
+                <span className="muted small">
+                  {formatSize(r.size_bytes)} · first saved {dateFmt.format(new Date(r.created_at))} · {n}{' '}
+                  {n === 1 ? 'application' : 'applications'}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** "Attach resume" / "Change": a button that opens a file picker. */
+function ResumePicker({ label, onPick }: { label: string; onPick: (f: File) => Promise<string | null> }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <button className="btn btn-ghost small" disabled={busy} onClick={() => input.current?.click()}>
+        {busy ? 'Saving…' : label}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept={RESUME_ACCEPT}
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          setBusy(true);
+          setError(await onPick(f));
+          setBusy(false);
+        }}
+      />
+      {error && <span className="error small">{error}</span>}
+    </>
+  );
+}
+
 function Row({
   app,
+  resume,
   onStatus,
   onPatch,
   onDelete,
+  onAttach,
 }: {
   app: Application;
+  resume?: Resume;
   onStatus: (id: string, s: Status) => void;
   onPatch: (id: string, c: Partial<Application>) => Promise<void>;
   onDelete: (id: string) => void;
+  onAttach: (id: string, f: File) => Promise<string | null>;
 }) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -347,6 +469,19 @@ function Row({
           )}
         </div>
         {app.notes && <div className="notes muted small">{app.notes}</div>}
+        <div className="resume-line small">
+          {resume ? (
+            <>
+              <span className="muted">Resume:</span>
+              <button className="link-btn" onClick={() => openResume(resume)} title="Open">
+                {resume.file_name}
+              </button>
+              <ResumePicker label="Change" onPick={(f) => onAttach(app.id, f)} />
+            </>
+          ) : (
+            <ResumePicker label="Attach resume" onPick={(f) => onAttach(app.id, f)} />
+          )}
+        </div>
       </div>
       <div className="row-meta muted small">
         <span title={new Date(app.applied_at).toLocaleString()}>

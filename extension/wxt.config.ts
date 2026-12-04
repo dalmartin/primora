@@ -22,8 +22,9 @@ export default defineConfig({
     name: 'Primora',
     description: 'Logs your internship applications when you submit them, and keeps the promising ones on top.',
     // storage: session + queued logs; activeTab: prefill "I applied"; identity: Google sign-in;
-    // alarms: retry queued logs every few minutes.
-    permissions: ['storage', 'activeTab', 'identity', 'alarms'],
+    // alarms: retry queued logs every few minutes. unlimitedStorage (Chrome; Firefox has no
+    // small cap): resumes waiting to sync can pass Chrome's 10 MB storage.local limit.
+    permissions: ['storage', 'activeTab', 'identity', 'alarms', ...(browser === 'chrome' ? ['unlimitedStorage'] : [])],
     // Public job-board APIs (clean up company / role names after a submit), plus the sites the
     // content scripts watch. Listing those here lets the popup ask for them again in Firefox,
     // where the user can switch site access off.

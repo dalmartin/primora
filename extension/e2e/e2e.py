@@ -41,7 +41,7 @@ def check(name, ok, detail=""):
 
 def rows(user_id):
     r = requests.get(f"{URL}/rest/v1/job_applications", headers=ADMIN,
-                     params={"user_id": f"eq.{user_id}", "select": "company,role,status,source,posting_key,url"})
+                     params={"user_id": f"eq.{user_id}", "select": "company,role,status,source,posting_key,url,resume_id"})
     r.raise_for_status()
     return r.json()
 
@@ -215,6 +215,107 @@ def site_checks(d, user_id):
           got and got["company"] == "Acme Corp" and got["role"] == "Marketing Intern", json.dumps(got)[:200])
 
 
+def resumes(user_id):
+    r = requests.get(f"{URL}/rest/v1/resumes", headers=ADMIN,
+                     params={"user_id": f"eq.{user_id}", "select": "id,file_name,sha256,storage_path"})
+    r.raise_for_status()
+    return r.json()
+
+
+def stored_files(user_id):
+    r = requests.post(f"{URL}/storage/v1/object/list/resumes", headers=ADMIN,
+                      json={"prefix": f"{user_id}/", "limit": 100})
+    r.raise_for_status()
+    return [o["name"] for o in r.json()]
+
+
+def delete_files(user_id):
+    names = stored_files(user_id)
+    if names:
+        requests.delete(f"{URL}/storage/v1/object/resumes", headers=ADMIN,
+                        json={"prefixes": [f"{user_id}/{n}" for n in names]}).raise_for_status()
+
+
+def fake_pdf(name, body):
+    """A tiny PDF-looking file; content differs per call so hashes differ."""
+    path = OUT / name
+    path.write_bytes(b"%PDF-1.4\n% " + body.encode() + b"\n%%EOF\n")
+    return str(path)
+
+
+def toast_root(d):
+    hosts = d.find_elements(By.CSS_SELECTOR, "[data-primora-toast]")
+    return hosts[-1].shadow_root if hosts else None
+
+
+def toast_text(d):
+    root = toast_root(d)
+    return root.find_element(By.CSS_SELECTOR, ".toast").text if root else ""
+
+
+def resume_checks(d, user_id):
+    """Resumes: captured on submit, stored once per distinct file, cover letters skipped, toast upload."""
+    clear_rows(user_id)
+    resume_a = fake_pdf("Jane Doe Resume.pdf", "resume A")
+    cover = fake_pdf("Jane Doe Cover Letter.pdf", "cover letter")
+    resume_b = fake_pdf("Jane Doe Resume v2.pdf", "resume B")
+
+    # Greenhouse hosted: resume + cover letter picked, then the real redirect to the confirmation page.
+    stage(d, "job-boards.greenhouse.io", "/anthropic/jobs/4461450008",
+          "<form onsubmit='return false'>"
+          "<div><label for=resume>Resume/CV</label><input type=file id=resume name=resume></div>"
+          "<div><label for=cover_letter>Cover Letter</label><input type=file id=cover_letter name=cover_letter></div>"
+          "<button type=submit>Submit application</button></form>")
+    d.find_element(By.ID, "resume").send_keys(resume_a)
+    d.find_element(By.ID, "cover_letter").send_keys(cover)  # picked last: must not replace the resume
+    time.sleep(1.5)
+    d.get(GH_CONFIRM)
+    gh = wait_for(lambda: (r := row_with(user_id, "greenhouse:anthropic:4461450008")) and r["resume_id"] and r, timeout=20)
+    saved = resumes(user_id)
+    check("resume: captured on Greenhouse and linked across the redirect", gh, json.dumps(gh)[:200])
+    check("resume: the resume was kept, not the cover letter",
+          len(saved) == 1 and saved[0]["file_name"] == "Jane Doe Resume.pdf", json.dumps(saved)[:200])
+    check("resume: file stored in the user's folder", len(stored_files(user_id)) == 1, str(stored_files(user_id)))
+    check("toast: names the resume", wait_for(lambda: "Resume: Jane Doe Resume.pdf" in toast_text(d)), toast_text(d)[:120])
+
+    # Ashby with the same file: same resume row, nothing new stored.
+    stage(d, "jobs.ashbyhq.com", "/ramp/34413f8d-26bf-4bbc-8ade-eb309a0e2245/application",
+          "<form onsubmit='return false'><input name=n><input name=e type=email>"
+          "<div><label>Resume</label><input type=file id=r></div><button type=submit>Submit Application</button></form>")
+    d.find_element(By.ID, "r").send_keys(resume_a)
+    time.sleep(1.5)
+    d.find_element(By.XPATH, "//button[normalize-space()='Submit Application']").click()
+    set_body(d, "<p>Your application was successfully submitted.</p>")
+    ash = wait_for(lambda: (r := row_with(user_id, "ashby:ramp:34413f8d-26bf-4bbc-8ade-eb309a0e2245")) and r["resume_id"] and r, timeout=20)
+    check("resume: same file on another application reuses the stored copy",
+          ash and gh and ash["resume_id"] == gh["resume_id"] and len(resumes(user_id)) == 1 and len(stored_files(user_id)) == 1,
+          f"resumes={len(resumes(user_id))} files={len(stored_files(user_id))}")
+
+    # Workday with no upload: the toast stays up and offers "Add resume".
+    path = "/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Hardware-Intern_JR2000001/apply/applyManually"
+    stage(d, "nvidia.wd5.myworkdayjobs.com", path, "<h2>Review</h2><button>Submit</button>")
+    d.find_element(By.XPATH, "//button").click()
+    set_body(d, "<h2>Application Submitted</h2>")
+    wait_for(lambda: row_with(user_id, "workday:nvidia:jr2000001"), timeout=15)
+    check("toast: no resume -> offers 'Add resume'", wait_for(lambda: "Add resume" in toast_text(d)), toast_text(d)[:120])
+    time.sleep(10)
+    check("toast: stays up past 10 s without a resume", "Add resume" in toast_text(d))
+    d.save_screenshot(str(OUT / "11-toast-add-resume.png"))
+    toast_root(d).find_element(By.CSS_SELECTOR, "input[type=file]").send_keys(resume_b)
+    check("toast: upload confirms", wait_for(lambda: "Resume saved: Jane Doe Resume v2.pdf" in toast_text(d)), toast_text(d)[:120])
+    d.save_screenshot(str(OUT / "11-toast-saved.png"))
+    wd = wait_for(lambda: (r := row_with(user_id, "workday:nvidia:jr2000001")) and r["resume_id"] and r)
+    check("resume: toast upload links a new resume", wd and wd["resume_id"] != gh["resume_id"] and len(resumes(user_id)) == 2,
+          json.dumps(wd)[:160])
+
+    # One application left without a resume, for the dashboard's "Attach resume".
+    stage(d, "paypal.eightfold.ai", "/careers?pid=274904646432", "<h1>Data Science Intern</h1><button>Submit</button>")
+    d.execute_script("document.title = 'Careers at PayPal'")
+    d.find_element(By.XPATH, "//button").click()
+    set_body(d, "<p>Thank you for applying!</p>")
+    wait_for(lambda: row_with(user_id, "eightfold:paypal:274904646432"), timeout=15)
+
+
 def main():
     email = f"primora-test-{secrets.token_hex(4)}@example.com"
     password = secrets.token_urlsafe(16)
@@ -332,6 +433,7 @@ def main():
         close_popup(d)
         clear_rows(user_id)
         site_checks(d, user_id)
+        resume_checks(d, user_id)
 
         # 10. Firefox lets people revoke site access; the popup then offers to restore it.
         if BROWSER == "firefox":
@@ -363,8 +465,21 @@ def main():
                 d.get(f"{base}/dashboard.html")
             check("dashboard: extension page, not localhost",
                   wait_for(lambda: d.current_url == f"{base}/dashboard.html"), d.current_url)
-            body = wait_for(lambda: email in (t := d.find_element(By.TAG_NAME, "body").text) and "Acme Corp" in t and t)
+            body = wait_for(lambda: email in (t := d.find_element(By.TAG_NAME, "body").text) and "Anthropic" in t and t)
             check("dashboard: signed in and lists applications", body, (body or "")[:120].replace("\n", " | "))
+            check("dashboard: rows show their resume", "Resume:" in (body or "") and "Jane Doe Resume.pdf" in (body or ""))
+            # Attach from the dashboard on a row without one (a third, new file).
+            no_resume = [r for r in rows(user_id) if not r["resume_id"]]
+            check("dashboard: setup has a row without a resume", bool(no_resume), str(len(no_resume)))
+            if no_resume:
+                target = no_resume[0]
+                pick = d.find_elements(By.XPATH, f"//li[contains(., {json.dumps(target['company'])})]//input[@type='file']")
+                pick[0].send_keys(fake_pdf("Jane Doe Resume v3.pdf", "resume C"))
+                got = wait_for(lambda: (r := row_with(user_id, target["posting_key"])) and r["resume_id"] and r)
+                check("dashboard: 'Attach resume' links a resume", got and len(resumes(user_id)) == 3, json.dumps(got)[:160])
+            d.find_element(By.XPATH, "//button[contains(., 'Resumes')]").click()
+            listed = wait_for(lambda: "Jane Doe Resume v3.pdf" in d.find_element(By.CSS_SELECTOR, ".resume-list").text)
+            check("dashboard: Resumes list shows each version once", listed)
             d.save_screenshot(str(OUT / "8-dashboard.png"))
             d.find_element(By.XPATH, "//button[normalize-space()='Sign out']").click()
             check("dashboard: sign-out shows the sign-in form",
@@ -376,6 +491,7 @@ def main():
     finally:
         if d:
             d.quit()
+        delete_files(user_id)  # storage files don't cascade with the user
         requests.delete(f"{URL}/auth/v1/admin/users/{user_id}", headers=ADMIN).raise_for_status()
         print("throwaway user deleted", flush=True)
     failed = [n for n, ok, _ in results if not ok]

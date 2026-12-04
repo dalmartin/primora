@@ -1,4 +1,6 @@
 import type { LogApplicationMessage, LogResult } from './messages';
+import { watchResumeUploads } from './resume-capture';
+import { showToast } from './toast';
 import {
   companyFromHost,
   parseJobTitle,
@@ -71,6 +73,7 @@ const DEFAULT_SUBMIT = (el: Element, label: string) =>
 
 export function runDetector(rules: SiteRules) {
   const reported = new Set<string>();
+  watchResumeUploads();
   let memoryArmed: Armed | null = null;
   let goneSince: number | null = null;
 
@@ -269,35 +272,4 @@ export function firstText(selectors: string[]): string | null {
     if (t) return t;
   }
   return null;
-}
-
-function showToast(result: LogResult) {
-  const what = result.role ? `${result.role} at ${result.company}` : result.company;
-  const text = result.ok
-    ? result.duplicate
-      ? `Primora: already logged ${what}`
-      : `Primora logged: ${what}`
-    : result.reason === 'signed-out'
-      ? `Primora saved ${what} for later. Sign in from the toolbar icon to sync it.`
-      : `Primora couldn't reach the server; ${what} is queued and will retry in a few minutes.`;
-
-  const host = document.createElement('div');
-  host.dataset.primoraToast = '';
-  const shadow = host.attachShadow({ mode: 'closed' });
-  // Built with DOM calls rather than innerHTML (Firefox add-on review flags innerHTML).
-  const style = document.createElement('style');
-  style.textContent = `
-    .toast { position: fixed; z-index: 2147483647; right: 16px; bottom: 16px; max-width: 360px;
-      padding: 12px 14px; border-radius: 4px; font: 14px/1.4 system-ui, sans-serif;
-      color: #2f2737; background: ${result.ok ? '#f5bccd' : '#fbe2d3'};
-      border: 1px solid #4a3f55; box-shadow: 3px 3px 0 #4a3f55;
-      animation: in .2s ease-out; }
-    @keyframes in { from { opacity: 0; transform: translateY(8px); } }`;
-  const toast = document.createElement('div');
-  toast.className = 'toast';
-  toast.setAttribute('role', 'status');
-  toast.textContent = text;
-  shadow.append(style, toast);
-  document.documentElement.appendChild(host);
-  setTimeout(() => host.remove(), 6000);
 }

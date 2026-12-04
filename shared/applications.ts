@@ -31,6 +31,8 @@ export interface Application {
   status_updated_at: string;
   notes: string | null;
   created_at: string;
+  /** The resume used, when known (see shared/resumes.ts). */
+  resume_id: string | null;
 }
 
 export interface NewApplication {
@@ -41,6 +43,7 @@ export interface NewApplication {
   source: Source;
   applied_at?: string;
   notes?: string | null;
+  resume_id?: string | null;
 }
 
 /** Statuses a user can pick. "ghosted" doubles as the confirmed "likely ghosted". */
