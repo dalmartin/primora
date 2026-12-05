@@ -39,6 +39,7 @@ read -r -p "Push main and $tag now? This starts the AMO release. [y/N] " answer
 if [[ "$answer" =~ ^[Yy]$ ]]; then
   git push --atomic origin main "$tag"
   echo "Pushed. Watch it with: gh run watch \$(gh run list --workflow release-firefox.yml -L 1 --json databaseId -q '.[0].databaseId')"
+  echo "When it finishes, git pull: the workflow commits updates/firefox.json to main."
 else
   echo "Not pushed. Push later with: git push --atomic origin main $tag"
   echo "Or undo with:              git tag -d $tag && git reset --hard HEAD~1"

@@ -7,7 +7,7 @@
    - Hosted Supabase emails a confirmation link while "Confirm email" is on (Authentication → Providers → Email). Clicking it confirms the account even if the page it lands on doesn't load; then sign in.
    - **Dashboard:** "Open dashboard →" in the popup opens it in a full tab, already signed in.
    - After code changes: `npm run build`, then hit the reload arrow on the extension card. (`npm run dev` also works; it opens a separate Chrome profile with the extension loaded and hot-reloads.)
-4. **Firefox (optional).** `cd extension && npm run build:firefox`. In Firefox: `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → pick `extension/.output/firefox-mv3/manifest.json`. It stays loaded until Firefox quits; for a permanent install use the signed `.xpi` from AMO (unlisted). Pin it from the puzzle-piece (extensions) menu, then click it and sign in.
+4. **Firefox (optional).** `cd extension && npm run build:firefox`. In Firefox: `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → pick `extension/.output/firefox-mv3/manifest.json`. It stays loaded until Firefox quits; for a permanent install open the newest `primora-X.Y.Z.xpi` from the repo's GitHub releases in Firefox (from 0.1.3 on it updates itself; see `docs/RELEASING.md`). Pin it from the puzzle-piece (extensions) menu, then click it and sign in.
    - After code changes: `npm run build:firefox`, then **Reload** on the add-on's card. (`npm run dev:firefox` opens a separate Firefox profile with hot reload.)
    - Needs Firefox 142+ (both builds are Manifest V3).
 
