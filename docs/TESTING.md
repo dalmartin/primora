@@ -18,8 +18,10 @@
 - **Embedded Greenhouse:** same with
   https://job-boards.greenhouse.io/embed/job_app/confirmation?for=anthropic&token=4461450008
   (same posting, so it should say "already logged" unless you deleted the first one).
-- **Real applications:** apply normally on Greenhouse (`job-boards.greenhouse.io/...` or a company page that embeds it) or Ashby (`jobs.ashbyhq.com/...`). The toast appears after the confirmation shows.
-- **Anywhere else (Workday, Lever, company sites):** click the Primora icon → company/role are prefilled from the page → **I applied**.
+- **Real applications:** apply normally on Greenhouse (`job-boards.greenhouse.io/...` or a company page that embeds it), Ashby (`jobs.ashbyhq.com/...`), Workday (`*.myworkdayjobs.com`), Eightfold (`*.eightfold.ai`), Indeed "Apply now", or Glassdoor "Easy Apply". The toast appears after the confirmation shows (Ashby with a custom thank-you message: about 3 seconds after the form disappears).
+- **Resumes:** upload your resume on a real application and submit; the toast says "Resume: <file>". The dashboard row shows it, and **Resumes** lists it once even after several applications with the same file. Apply somewhere without uploading (Indeed saved resume, Workday "use my last resume"): the toast stays up with **Add resume**. Any dashboard row has **Attach resume** / **Change**.
+- **Site access (Firefox):** if the popup says "Primora can't see some job sites", click **Allow job sites**. Revoked site access (about:addons → Primora → Permissions) is the usual reason nothing logs.
+- **Anywhere else (Lever, iCIMS, company sites, Glassdoor "Apply on employer site" to those):** click the Primora icon → company/role are prefilled from the page → **I applied**.
 - **Signed out:** sign out in the popup, visit the confirmation link above. The toast says it's saved for later and the icon shows a count. Sign back in: it syncs.
 - **Dashboard:** change statuses (the list re-sorts: offer → interview → OA → applied → likely ghosted → rejected), search, filter chips, edit, delete, "+ Add application". Add one by hand with an "Applied on" date 31+ days ago to see "Likely ghosted" + **Still alive**.
 

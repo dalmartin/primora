@@ -9,7 +9,11 @@ export default defineContentScript({
     runDetector({
       ats: 'ashby',
       strongSuccessText: /your application was successfully submitted/i,
-      successTextAfterSubmit: /thank you for (applying|your application)|application (was )?(successfully )?submitted|we.ll be in touch/i,
+      // Companies can rewrite the thank-you text, so after a seen submit accept the
+      // common phrasings, or the form being replaced by anything at all.
+      successTextAfterSubmit:
+        /thank(s| you) for (applying|your application|submitting)|application (has been |was )?(successfully )?(submitted|received)|received your application|we.ll be in touch|we will be in touch/i,
+      formGoneMeansSuccess: true,
     });
   },
 });

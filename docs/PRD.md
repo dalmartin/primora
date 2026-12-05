@@ -29,18 +29,20 @@ Existing tools: Simplify autofills and has a tracker, but logging is tied to its
 ## 4. Features
 
 ### MVP
-- **FR-1 Auto-log on submit.** Detect a submitted application on Greenhouse (hosted boards and embedded iframes on company career pages) and Ashby. Log company, role, URL, date applied, source.
+- **FR-1 Auto-log on submit.** Detect a submitted application on Greenhouse (hosted boards and embedded iframes on company career pages), Ashby, Workday, Eightfold, and Indeed Apply (Indeed "Apply now" and Glassdoor "Easy Apply"; added 2026-12-03). Log company, role, URL, date applied, source.
 - **FR-2 Manual log.** "I applied" button in the popup on any page, prefilled from the page title/URL where possible. Edit and delete any application.
 - **FR-3 Statuses.** applied, OA, interview, offer, rejected, likely ghosted. Set from the dashboard or the popup.
 - **FR-4 Auto-ghost.** An application still at "applied" with no status change for N days shows as "likely ghosted." Computed when the list loads; no background job. The user can mark it "still alive" (resets the clock) or confirm it. `[ASSUMPTION: N = 30 days]`
 - **FR-5 Priority sort.** One list ordered offer → interview → OA → applied → likely ghosted → rejected; newest first within each group. Search/filter by company.
 - **FR-6 Accounts.** Sign in so the extension and dashboard share data and other students can use it. `[ASSUMPTION: Google sign-in via chrome.identity.launchWebAuthFlow + Supabase OAuth; email + password as the fallback if that fights back]`
 - **FR-7 Duplicate guard.** Submitting twice on the same posting URL doesn't create two rows.
+- **FR-8 Resumes** (added 2026-12-04). Store the resume used in each application: captured from the application form on submit (cover letters, transcripts and the like skipped), or added from the post-submit toast or the dashboard. One stored copy per distinct file (same bytes = same resume). The dashboard lists each version with how many applications used it.
 
 ### Later
+- Resume results: outcomes per resume version (OA / interview rate).
+- Resume history, git-style: names ("SWE resume"), which version replaced which, what changed between versions, going back. Needs the text pulled out of each file; that also lets a re-exported but unchanged PDF count as the same resume (today it counts as new, since export dates are inside the file).
 - Reminders / "opens soon" based on last year's opening dates (the parked Phase 1 data).
 - On-page context on postings (tier, days open).
-- Workday detection.
 - Gmail outcome detection (auto OA / interview / rejection). Cut from scope 2026-10-15.
 - Export to CSV.
 

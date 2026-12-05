@@ -15,7 +15,7 @@ const NOW = new Date('2026-10-15T12:00:00Z').getTime();
 const daysAgo = (n: number) => new Date(NOW - n * 86400000).toISOString();
 const app = (id: string, status: Status, applied: number, updated = applied): Application => ({
   id, user_id: 'u', company: id, role: null, url: null, posting_key: id, source: 'manual',
-  status, applied_at: daysAgo(applied), status_updated_at: daysAgo(updated), notes: null, created_at: daysAgo(applied),
+  status, applied_at: daysAgo(applied), status_updated_at: daysAgo(updated), notes: null, created_at: daysAgo(applied), resume_id: null,
 });
 
 test('auto-ghost after 30 days at applied only', () => {
@@ -67,6 +67,7 @@ test('job titles from real pages', () => {
   });
   assert.deepEqual(parseJobTitle(' Security Engineer, Cloud @ Ramp'), { role: 'Security Engineer, Cloud', company: 'Ramp' });
   assert.deepEqual(parseJobTitle('Stripe Careers | Abuse Investigator'), { role: 'Abuse Investigator', company: 'Stripe' });
+  assert.deepEqual(parseJobTitle('Careers at PayPal'), { role: null, company: 'PayPal' });
 });
 
 test('URL keys drop tracking params but keep job ids', () => {
@@ -75,4 +76,38 @@ test('URL keys drop tracking params but keep job ids', () => {
     urlPostingKey('https://stripe.com/jobs/search/?gh_jid=8172510'),
   );
   assert.notEqual(urlPostingKey('https://a.com/j?gh_jid=1'), urlPostingKey('https://a.com/j?gh_jid=2'));
+});
+
+test('Workday URLs: job page, apply flow, details, myworkdaysite', () => {
+  const ref = parsePostingUrl(
+    'https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Software-Engineering-Intern_JR1999999/apply/applyManually',
+  );
+  assert.equal(ref?.ats, 'workday');
+  assert.equal(ref?.key, 'workday:nvidia:jr1999999');
+  assert.equal(ref?.role, 'Software Engineering Intern');
+  assert.equal(
+    ref?.canonicalUrl,
+    'https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Software-Engineering-Intern_JR1999999',
+  );
+  // Same posting without the locale or the apply suffix.
+  assert.equal(
+    parsePostingUrl('https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Software-Engineering-Intern_JR1999999')?.key,
+    ref?.key,
+  );
+  assert.equal(parsePostingUrl('https://acme.wd1.myworkdayjobs.com/External/details/Data-Analyst-Intern_R-12345')?.key, 'workday:acme:r-12345');
+  const site = parsePostingUrl('https://wd3.myworkdaysite.com/en-US/recruiting/acme/Careers/job/Remote/Intern--Finance_2024-001');
+  assert.equal(site?.key, 'workday:acme:2024-001');
+  assert.equal(site?.role, 'Intern Finance');
+  // Search pages and sign-in pages have no posting.
+  assert.equal(parsePostingUrl('https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite'), null);
+  assert.equal(parsePostingUrl('https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/userHome'), null);
+});
+
+test('Eightfold URLs', () => {
+  const key = 'eightfold:paypal:274904646432';
+  assert.equal(parsePostingUrl('https://paypal.eightfold.ai/careers?pid=274904646432&domain=paypal.com')?.key, key);
+  assert.equal(parsePostingUrl('https://paypal.eightfold.ai/careers/job/274904646432')?.key, key);
+  assert.equal(parsePostingUrl('https://paypal.eightfold.ai/careers/apply?pid=274904646432')?.canonicalUrl, 'https://paypal.eightfold.ai/careers?pid=274904646432');
+  assert.equal(parsePostingUrl('https://paypal.eightfold.ai/careers?domain=paypal.com'), null);
+  assert.equal(parsePostingUrl('https://app.eightfold.ai/careers?pid=1'), null);
 });
