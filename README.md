@@ -5,6 +5,7 @@ A browser extension (Chrome + Firefox) that logs your internship applications wh
 - **Scope:** [`docs/PRD.md`](docs/PRD.md) (v2, 2026-10-15)
 - **Build progress:** [`docs/BUILD-TRACKER.md`](docs/BUILD-TRACKER.md)
 - **Try it in your browser:** [`docs/TESTING.md`](docs/TESTING.md)
+- **Releasing:** [`docs/RELEASING.md`](docs/RELEASING.md) (`scripts/release.sh X.Y.Z`; Firefox publishes automatically)
 
 ## Layout
 | Folder | What | Stack |

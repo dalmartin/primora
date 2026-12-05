@@ -4,8 +4,7 @@ The extension is built with [WXT](https://wxt.dev) (Vite). The build bundles and
 
 ## Requirements
 
-- Node.js 24 (built with 24.22.0)
-- npm 11 (built with 11.19.1)
+- Node.js 24 with the npm it ships (releases are built by GitHub Actions on the latest Node 24)
 
 ## Layout
 
