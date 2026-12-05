@@ -13,9 +13,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # 'unlisted': signed in minutes, installed from the .xpi on the GitHub release.
-  # 'listed': public on AMO, reviewed by a person (can take days). When switching,
-  # also set AMO_APPROVAL_TIMEOUT_MS to 0, or the run fails waiting for the review.
+  # 'unlisted': signed in minutes; the .xpi goes on the GitHub release and into
+  # updates/firefox.json, which installed copies check for updates (update_url).
+  # 'listed': public on AMO, reviewed by a person (can take days); AMO delivers updates.
+  # The build reads this too: listed builds leave update_url out (AMO refuses it).
+  # When switching, also set AMO_APPROVAL_TIMEOUT_MS to 0, or the run fails waiting for the review.
   AMO_CHANNEL: unlisted
   # How long to wait for AMO to sign the upload (ms). 0 = don't wait.
   AMO_APPROVAL_TIMEOUT_MS: '900000'
@@ -72,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: amo # holds AMO_JWT_ISSUER / AMO_JWT_SECRET; only v[0-9]* tags may use it
     permissions:
-      contents: write # create the GitHub release
+      contents: write # create the GitHub release; commit updates/firefox.json
     defaults:
       run:
         working-directory: extension
@@ -104,7 +106,10 @@ jobs:
         run: npm run zip:firefox
 
       - name: Lint (fails on errors, not warnings)
-        run: npx web-ext lint --source-dir .output/firefox-mv3
+        run: |
+          # Unlisted builds carry update_url, which is only allowed for self-hosted add-ons.
+          self_hosted=$([ "$AMO_CHANNEL" = unlisted ] && echo --self-hosted || true)
+          npx web-ext lint $self_hosted --source-dir .output/firefox-mv3
 
       - name: Sign on AMO
         env:
@@ -117,7 +122,9 @@ jobs:
           node -e '
             const notes = "Built with WXT (Vite); the output is bundled and minified. " +
               "Build steps are in extension/SOURCE_CODE_REVIEW.md inside the source zip: " +
-              "cd extension && npm ci && npm run build:firefox (Node 24). " +
+              "cd extension && npm ci && " +
+              (process.env.AMO_CHANNEL === "listed" ? "AMO_CHANNEL=listed " : "") +
+              "npm run build:firefox (Node 24). " +
               "The output in extension/.output/firefox-mv3 matches this upload.";
             require("fs").writeFileSync("amo-metadata.json", JSON.stringify({ version: { approval_notes: notes } }));
           '
@@ -128,6 +135,10 @@ jobs:
             --approval-timeout "$AMO_APPROVAL_TIMEOUT_MS" \
             --upload-source-code "$sources" \
             --amo-metadata amo-metadata.json
+          # AMO names the file after an internal id; give it a readable, stable name.
+          shopt -s nullglob
+          signed=(signed/*.xpi)
+          if [ ${#signed[@]} -eq 1 ]; then mv "${signed[0]}" "signed/primora-${version}.xpi"; fi
 
       - name: GitHub release
         env:
@@ -143,3 +154,31 @@ jobs:
             --title "Primora $GITHUB_REF_NAME" \
             --notes "$note" \
             --generate-notes
+
+      # Installed unlisted copies check updates/firefox.json (on main) about once a day.
+      - name: Point Firefox updates at this release
+        if: env.AMO_CHANNEL == 'unlisted'
+        working-directory: .
+        run: |
+          version=$(node -p "require('./extension/package.json').version")
+          xpi="$PWD/extension/signed/primora-${version}.xpi"
+          if [ ! -f "$xpi" ]; then
+            echo "::error::No signed .xpi to point updates at."
+            exit 1
+          fi
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/primora-${version}.xpi"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Retry in case main moved while this ran.
+          for attempt in 1 2 3; do
+            git fetch -q origin main
+            git checkout -q -f -B update-manifest origin/main
+            node scripts/add-firefox-update.mjs updates/firefox.json "$version" "$url" "$xpi"
+            git add updates/firefox.json
+            if git diff --cached --quiet; then echo "Already listed."; exit 0; fi
+            git commit -q -m "Firefox updates: ${GITHUB_REF_NAME}"
+            if git push -q origin HEAD:main; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Couldn't push updates/firefox.json to main."
+          exit 1

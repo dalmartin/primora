@@ -1,5 +1,8 @@
 import { defineConfig } from 'wxt';
 
+/** Self-hosted update manifest for unlisted Firefox builds (see docs/RELEASING.md). */
+const FIREFOX_UPDATE_URL = 'https://raw.githubusercontent.com/dalmartin/primora/main/updates/firefox.json';
+
 /** Every site a content script runs on; keep in step with entrypoints/*.content.ts. */
 const WATCHED_SITES = [
   '*://*.greenhouse.io/*',
@@ -43,6 +46,9 @@ export default defineConfig({
           // Fixed ID: Firefox MV3 requires one, and it keeps the identity redirect URL stable.
           id: 'primora@primora.app',
           strict_min_version: '142.0',
+          // Unlisted builds update themselves from this file, which the release workflow keeps
+          // current. AMO refuses update_url on listed versions, so AMO_CHANNEL=listed leaves it out.
+          ...(process.env.AMO_CHANNEL !== 'listed' && { update_url: FIREFOX_UPDATE_URL }),
           data_collection_permissions: {
             required: ['authenticationInfo', 'personallyIdentifyingInfo', 'websiteActivity'],
           },
