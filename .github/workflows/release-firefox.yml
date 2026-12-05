@@ -1,0 +1,145 @@
+# Publishes the Firefox add-on to addons.mozilla.org (AMO) when a version tag is pushed.
+# Start a release with scripts/release.sh; see docs/RELEASING.md.
+
+name: Release Firefox add-on
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+# One release at a time, and never cancel one halfway through an upload.
+concurrency:
+  group: release-firefox
+  cancel-in-progress: false
+
+env:
+  # 'unlisted': signed in minutes, installed from the .xpi on the GitHub release.
+  # 'listed': public on AMO, reviewed by a person (can take days). When switching,
+  # also set AMO_APPROVAL_TIMEOUT_MS to 0, or the run fails waiting for the review.
+  AMO_CHANNEL: unlisted
+  # How long to wait for AMO to sign the upload (ms). 0 = don't wait.
+  AMO_APPROVAL_TIMEOUT_MS: '900000'
+  NODE_VERSION: '24'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # full history, for the "is it on main" check
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Tag matches the version in package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match extension/package.json ($version). Use scripts/release.sh."
+            exit 1
+          fi
+
+      - name: Tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at a commit that isn't on main. Release from main."
+            exit 1
+          fi
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run compile
+
+      - name: Shared tests
+        working-directory: .
+        run: node --test shared/*.test.ts
+
+  publish:
+    name: Sign and publish on AMO
+    needs: check
+    runs-on: ubuntu-latest
+    environment: amo # holds AMO_JWT_ISSUER / AMO_JWT_SECRET; only v[0-9]* tags may use it
+    permissions:
+      contents: write # create the GitHub release
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - run: npm ci
+
+      - name: Write .env.production
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Repository secrets SUPABASE_URL and SUPABASE_ANON_KEY must be set."
+            exit 1
+          fi
+          printf 'WXT_SUPABASE_URL=%s\nWXT_SUPABASE_ANON_KEY=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > .env.production
+
+      # Builds .output/firefox-mv3 plus the add-on zip and the sources zip AMO reviewers rebuild from
+      # (contents set in wxt.config.ts).
+      - name: Build and zip
+        run: npm run zip:firefox
+
+      - name: Lint (fails on errors, not warnings)
+        run: npx web-ext lint --source-dir .output/firefox-mv3
+
+      - name: Sign on AMO
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          sources=".output/primora-extension-${version}-sources.zip"
+          test -f "$sources"
+          node -e '
+            const notes = "Built with WXT (Vite); the output is bundled and minified. " +
+              "Build steps are in extension/SOURCE_CODE_REVIEW.md inside the source zip: " +
+              "cd extension && npm ci && npm run build:firefox (Node 24). " +
+              "The output in extension/.output/firefox-mv3 matches this upload.";
+            require("fs").writeFileSync("amo-metadata.json", JSON.stringify({ version: { approval_notes: notes } }));
+          '
+          npx web-ext sign \
+            --source-dir .output/firefox-mv3 \
+            --artifacts-dir signed \
+            --channel "$AMO_CHANNEL" \
+            --approval-timeout "$AMO_APPROVAL_TIMEOUT_MS" \
+            --upload-source-code "$sources" \
+            --amo-metadata amo-metadata.json
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(signed/*.xpi .output/*-sources.zip)
+          note="Firefox add-on ($AMO_CHANNEL on AMO)."
+          if ! compgen -G "signed/*.xpi" > /dev/null; then
+            note="$note No signed .xpi yet: AMO is still reviewing it. Once approved, download it from the AMO Developer Hub."
+          fi
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+            --title "Primora $GITHUB_REF_NAME" \
+            --notes "$note" \
+            --generate-notes

@@ -50,6 +50,7 @@ Takes Primora from the existing scaffold to a launched Chrome extension + dashbo
 - [ ] **3.3 Chrome Web Store.** Developer account (one-time fee), listing, review. Done: approved and installable.
 - [ ] **3.4 First users.** Onboard 5 AI Club members. Done: 5 active users + feedback notes.
 - [ ] **3.5 Success check** against PRD section 6. Done: numbers written down.
+- [~] **3.6 Automated releases.** Version tag → GitHub Actions → AMO (unlisted) + GitHub release with the signed `.xpi` (`docs/RELEASING.md`). Done: first tagged release signed. Chrome Web Store later.
 
 ## Later (from PRD)
 "Opens soon" reminders from last year's dates (uses parked Phase 1 data), on-page posting context, Workday detection, Gmail outcome detection, CSV export.
@@ -112,4 +113,9 @@ Default: `claude --continue` (same folder) or `claude --resume`. In a fresh sess
   - Privacy policy needs a line about storing resumes before public launch.
   - Firefox gotcha: in content scripts `file.arrayBuffer()` returns the page's buffer, and typed-array methods on it throw "Permission denied to access property 'constructor'". Files are read with FileReader (`fileToBase64`) instead.
   - e2e: Firefox 42/42, Chrome 39/39 (migration pushed 2026-12-04).
-
+- 2026-12-04: **Built 3.6 Firefox release workflow** (Daniel: CD to AMO first, other stores later; chose Mozilla's `web-ext sign` over the third-party `hamzahamidi/publish-to-firefox-add-ons` action so the AMO keys only go to Mozilla's tool).
+  - `.github/workflows/release-firefox.yml`, on `v[0-9]*` tags: check job (tag = package.json version, commit on `main`, `npm ci`, type check, shared tests), then publish job in environment `amo` (AMO keys; tag rule `v[0-9]*`): `.env.production` from repo secrets, `npm run zip:firefox`, `web-ext lint`, `web-ext sign --channel unlisted --upload-source-code <sources zip>` with approval notes, GitHub release with the signed `.xpi` + sources zip.
+  - Channel and approval wait are env values at the top (listed: also set the wait to 0).
+  - `scripts/release.sh X.Y.Z`: clean, synced `main`, version must be new and higher, bumps package.json + lockfile, commits, tags, asks before pushing.
+  - Verified locally: zips build, lint 0 errors, every `web-ext sign` flag exists in 10.7, the release script against a scratch remote (bad/old/repeat versions, dirty tree, behind origin, decline, push), each workflow check step, actionlint clean. The AMO upload itself is untested until the first real tag.
+  - **Next:** Daniel runs `scripts/release.sh 0.2.0` (new sites, resumes, new permissions) and installs the signed `.xpi`.
