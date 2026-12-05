@@ -1,7 +1,13 @@
 {
   "addons": {
     "primora@primora.app": {
-      "updates": []
+      "updates": [
+        {
+          "version": "0.1.3",
+          "update_link": "https://github.com/dalmartin/primora/releases/download/v0.1.3/primora-0.1.3.xpi",
+          "update_hash": "sha256:6f2da1abdc734f6841b3c5f7a3f42acc5e1675bd6cb81e7713e35333082fb33c"
+        }
+      ]
     }
   }
 }
