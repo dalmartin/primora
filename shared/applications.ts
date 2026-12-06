@@ -4,6 +4,8 @@
 export const TABLE = 'job_applications';
 
 export type Status = 'applied' | 'oa' | 'interview' | 'offer' | 'rejected' | 'ghosted';
+/** How far an application got; kept by the database (furthest_stage), never lowered by a rejection. */
+export type Stage = 'applied' | 'oa' | 'interview' | 'offer';
 export type Source = 'greenhouse' | 'ashby' | 'workday' | 'eightfold' | 'indeed' | 'glassdoor' | 'manual';
 /** Sources the extension detects on its own. */
 export type AutoSource = Exclude<Source, 'manual'>;
@@ -33,6 +35,8 @@ export interface Application {
   created_at: string;
   /** The resume used, when known (see shared/resumes.ts). */
   resume_id: string | null;
+  /** Furthest stage reached; set by a database trigger from status changes. */
+  furthest_stage: Stage;
 }
 
 export interface NewApplication {

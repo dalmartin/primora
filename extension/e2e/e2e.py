@@ -41,7 +41,7 @@ def check(name, ok, detail=""):
 
 def rows(user_id):
     r = requests.get(f"{URL}/rest/v1/job_applications", headers=ADMIN,
-                     params={"user_id": f"eq.{user_id}", "select": "company,role,status,source,posting_key,url,resume_id"})
+                     params={"user_id": f"eq.{user_id}", "select": "company,role,status,source,posting_key,url,resume_id,furthest_stage"})
     r.raise_for_status()
     return r.json()
 
@@ -153,6 +153,24 @@ def clear_rows(user_id):
 
 def row_with(user_id, key):
     return next((r for r in rows(user_id) if r["posting_key"] == key), None)
+
+
+def patch_row(user_id, key, body):
+    """Update one application as admin; triggers still run. Returns the row after the update."""
+    r = requests.patch(f"{URL}/rest/v1/job_applications", headers={**ADMIN, "Prefer": "return=representation"},
+                       params={"user_id": f"eq.{user_id}", "posting_key": f"eq.{key}"}, json=body)
+    r.raise_for_status()
+    return r.json()[0]
+
+
+def stage_checks(user_id, key):
+    """furthest_stage: rises with the status, survives rejected/ghosted, drops on a correction."""
+    steps = [("oa", "oa"), ("rejected", "oa"), ("interview", "interview"), ("ghosted", "interview"),
+             ("applied", "applied"), ("offer", "offer"), ("applied", "applied")]
+    got = [(st, patch_row(user_id, key, {"status": st})["furthest_stage"]) for st, _ in steps]
+    check("hits: furthest stage follows the rules", got == steps, str(got))
+    forged = patch_row(user_id, key, {"furthest_stage": "offer"})["furthest_stage"]
+    check("hits: furthest stage can't be set directly", forged == "applied", forged)
 
 
 FORM = ("<form onsubmit='return false'><input name=a><input name=b type=email><textarea name=c></textarea>"
@@ -477,10 +495,49 @@ def main():
                 pick[0].send_keys(fake_pdf("Jane Doe Resume v3.pdf", "resume C"))
                 got = wait_for(lambda: (r := row_with(user_id, target["posting_key"])) and r["resume_id"] and r)
                 check("dashboard: 'Attach resume' links a resume", got and len(resumes(user_id)) == 3, json.dumps(got)[:160])
+            # Hits per resume. v1 is on two applications: one got an interview and was then rejected,
+            # the other has had no answer for 40 days (no response). Later it gets an OA: rate goes up.
+            by_name = {r["file_name"]: r["id"] for r in resumes(user_id)}
+            v1 = [r for r in rows(user_id) if r["resume_id"] == by_name.get("Jane Doe Resume.pdf")]
+            check("hits: setup has v1 on two applications", len(v1) == 2, str(len(v1)))
+            if len(v1) == 2:
+                hit, quiet = v1
+                stage_checks(user_id, hit["posting_key"])
+                patch_row(user_id, hit["posting_key"], {"status": "interview"})
+                patch_row(user_id, hit["posting_key"], {"status": "rejected"})
+                old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 40 * 86400))
+                patch_row(user_id, quiet["posting_key"], {"status": "applied"})
+                patch_row(user_id, quiet["posting_key"], {"status_updated_at": old})
+                d.refresh()
+                wait_for(lambda: email in d.find_element(By.TAG_NAME, "body").text)
             d.find_element(By.XPATH, "//button[contains(., 'Resumes')]").click()
             listed = wait_for(lambda: "Jane Doe Resume v3.pdf" in d.find_element(By.CSS_SELECTOR, ".resume-list").text)
             check("dashboard: Resumes list shows each version once", listed)
+            v1_row = lambda: d.find_element(By.XPATH, "//li[contains(@class,'hit-row')][.//button[normalize-space()='Jane Doe Resume.pdf']]")
+            first = wait_for(lambda: "1 / 2 hits · 50%" in v1_row().text and v1_row().text)
+            check("hits: interview-then-rejected is a hit, 40 days quiet is a miss", first, (first or "")[:80].replace("\n", " | "))
+            segs = [e.get_attribute("class") for e in v1_row().find_elements(By.CSS_SELECTOR, ".seg")]
+            check("hits: bar has an interview segment and a no-hit segment", segs == ["seg seg-interview", "seg seg-miss"], str(segs))
+            d.execute_script("arguments[0].dispatchEvent(new MouseEvent('mouseover', {bubbles: true}))",
+                             v1_row().find_element(By.CSS_SELECTOR, ".seg-miss"))
+            tip = wait_for(lambda: v1_row().find_element(By.CSS_SELECTOR, ".hit-tip").text)
+            check("hits: hovering a segment explains it", tip == "No response: 1", tip)
             d.save_screenshot(str(OUT / "8-dashboard.png"))
+            if len(v1) == 2:
+                # The quiet one hears back after counting as no response: set OA from the dashboard.
+                company = quiet["company"]
+                sel = d.find_element(By.XPATH, f"//ul[@class='rows']/li[contains(., {json.dumps(company)})]//select[contains(@class,'status-select')]")
+                Select(sel).select_by_value("oa")
+                late = wait_for(lambda: "2 / 2 hits · 100%" in v1_row().text and v1_row().text)
+                check("hits: a late OA raises the hit rate", late, (late or "")[:80].replace("\n", " | "))
+                saved = wait_for(lambda: (r := row_with(user_id, quiet["posting_key"])) and r["furthest_stage"] == "oa" and r)
+                check("hits: dashboard status change saves furthest stage", saved, json.dumps(saved)[:120])
+            d.find_element(By.XPATH, "//button[normalize-space()='Show table']").click()
+            table = wait_for(lambda: d.find_element(By.CSS_SELECTOR, ".hit-table").text)
+            check("hits: table view lists every resume", table and all(n in table for n in by_name), (table or "")[:100])
+            d.save_screenshot(str(OUT / "12-resume-table.png"))
+            d.find_element(By.XPATH, "//button[normalize-space()='Show chart']").click()
+            d.save_screenshot(str(OUT / "13-resume-chart-after.png"))
             d.find_element(By.XPATH, "//button[normalize-space()='Sign out']").click()
             check("dashboard: sign-out shows the sign-in form",
                   wait_for(lambda: d.find_elements(By.XPATH, "//button[normalize-space()='Create account']")))

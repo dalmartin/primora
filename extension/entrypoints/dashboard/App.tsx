@@ -27,6 +27,14 @@ import {
   type Resume,
 } from '../../../shared/resumes';
 import { resumeUrl, saveResume } from '@/lib/resumes';
+import {
+  LOW_SAMPLE,
+  OUTCOME_LABEL,
+  emptyStats,
+  statsByResume,
+  type Outcome,
+  type ResumeStats,
+} from '../../../shared/resume-stats';
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -134,11 +142,7 @@ function Dashboard({ session }: { session: Session }) {
   }, []);
 
   const resumeById = useMemo(() => new Map(resumes.map((r) => [r.id, r])), [resumes]);
-  const usage = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const a of apps ?? []) if (a.resume_id) n.set(a.resume_id, (n.get(a.resume_id) ?? 0) + 1);
-    return n;
-  }, [apps]);
+  const resumeStats = useMemo(() => statsByResume(apps ?? []), [apps]);
 
   /** Save the file (once per distinct file) and point the application at it. */
   const attachResume = async (appId: string, file: File): Promise<string | null> => {
@@ -164,10 +168,13 @@ function Dashboard({ session }: { session: Session }) {
 
   const patch = async (id: string, changes: Partial<Application>) => {
     setApps((prev) => prev?.map((a) => (a.id === id ? { ...a, ...changes } : a)) ?? null);
-    const { error } = await supabase.from(TABLE).update(changes).eq('id', id);
+    // Read the row back: the database sets furthest_stage (resume hits) from the status.
+    const { data, error } = await supabase.from(TABLE).update(changes).eq('id', id).select().single();
     if (error) {
       setError(error.message);
       void load();
+    } else if (data) {
+      setApps((prev) => prev?.map((a) => (a.id === id ? (data as Application) : a)) ?? null);
     }
   };
 
@@ -242,7 +249,7 @@ function Dashboard({ session }: { session: Session }) {
         </button>
       </div>
 
-      {showResumes && <ResumeList resumes={resumes} usage={usage} />}
+      {showResumes && <ResumeResults resumes={resumes} stats={resumeStats} />}
 
       {error && <p className="error">{error}</p>}
 
@@ -352,31 +359,175 @@ async function openResume(r: Resume) {
   }
 }
 
-function ResumeList({ resumes, usage }: { resumes: Resume[]; usage: Map<string, number> }) {
+/** Bar segments, best first. Rejected and no response share the gray "no hit" segment. */
+const SEGMENTS: { key: string; label: string; parts: Outcome[] }[] = [
+  { key: 'offer', label: 'Offer', parts: ['offer'] },
+  { key: 'interview', label: 'Interview', parts: ['interview'] },
+  { key: 'oa', label: 'OA', parts: ['oa'] },
+  { key: 'miss', label: 'No hit', parts: ['rejected', 'no_response'] },
+  { key: 'wait', label: 'Waiting', parts: ['waiting'] },
+];
+
+const pct = (r: number) => `${Math.round(r * 100)}%`;
+
+function segmentText(s: ResumeStats, parts: Outcome[]): string {
+  return parts
+    .filter((o) => s.counts[o] > 0)
+    .map((o) => `${OUTCOME_LABEL[o]}: ${s.counts[o]}`)
+    .join(' · ');
+}
+
+/** "3 / 12 hits" and the rate, or why there's no rate yet. */
+function hitSummary(s: ResumeStats): string {
+  if (s.total === 0) return 'Not used yet';
+  if (s.settled === 0) return `${s.total} waiting`;
+  return `${s.hits} / ${s.settled} hits · ${pct(s.rate!)}`;
+}
+
+/**
+ * Resumes with how their applications went: one bar per resume (length = applications sent with
+ * it), split into hits by stage, no hit, and waiting. Newest first, so it reads like a history.
+ */
+function ResumeResults({ resumes, stats }: { resumes: Resume[]; stats: Map<string, ResumeStats> }) {
+  const [table, setTable] = useState(false);
+  const [tip, setTip] = useState<{ id: string; left: number; text: string } | null>(null);
+  // Data changed under the pointer (status edit, reload): drop the old tooltip.
+  useEffect(() => setTip(null), [stats]);
+  const version = useMemo(() => {
+    const oldest = [...resumes].sort((a, b) => a.created_at.localeCompare(b.created_at));
+    return new Map(oldest.map((r, i) => [r.id, i + 1]));
+  }, [resumes]);
+  const max = Math.max(1, ...resumes.map((r) => stats.get(r.id)?.total ?? 0));
+
   return (
     <section className="card resume-list">
-      <h2>Resumes</h2>
+      <div className="resume-head">
+        <h2>Resumes</h2>
+        {resumes.length > 0 && (
+          <>
+            <ul className="hit-legend" aria-label="Legend">
+              {SEGMENTS.map((g) => (
+                <li key={g.key}>
+                  <span className={`swatch seg-${g.key}`} />
+                  {g.label}
+                </li>
+              ))}
+            </ul>
+            <button className="link-btn small" onClick={() => setTable(!table)}>
+              {table ? 'Show chart' : 'Show table'}
+            </button>
+          </>
+        )}
+      </div>
       {resumes.length === 0 ? (
         <p className="muted">
           None yet. The resume you upload on an application form is saved here when you submit, once per distinct file.
         </p>
       ) : (
-        <ul>
-          {resumes.map((r) => {
-            const n = usage.get(r.id) ?? 0;
-            return (
-              <li key={r.id}>
-                <button className="link-btn" onClick={() => openResume(r)} title="Open">
-                  {r.file_name}
-                </button>
-                <span className="muted small">
-                  {formatSize(r.size_bytes)} · first saved {dateFmt.format(new Date(r.created_at))} · {n}{' '}
-                  {n === 1 ? 'application' : 'applications'}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <p className="muted small">
+            A hit is an application that reached an OA, interview or offer, even if it ended later. Ones with no answer
+            yet count as waiting until {GHOST_AFTER_DAYS} days, then as no response.
+          </p>
+          {table ? (
+            <table className="hit-table">
+              <thead>
+                <tr>
+                  <th>Resume</th>
+                  <th>Applications</th>
+                  {(['offer', 'interview', 'oa', 'rejected', 'no_response', 'waiting'] as Outcome[]).map((o) => (
+                    <th key={o}>{OUTCOME_LABEL[o]}</th>
+                  ))}
+                  <th>Hit rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {resumes.map((r) => {
+                  const s = stats.get(r.id) ?? emptyStats();
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        v{version.get(r.id)} {r.file_name}
+                      </td>
+                      <td>{s.total}</td>
+                      {(['offer', 'interview', 'oa', 'rejected', 'no_response', 'waiting'] as Outcome[]).map((o) => (
+                        <td key={o}>{s.counts[o]}</td>
+                      ))}
+                      <td>{s.rate === null ? '–' : `${pct(s.rate)} (${s.hits}/${s.settled})`}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <ul className="hit-rows">
+              {resumes.map((r) => {
+                const s = stats.get(r.id) ?? emptyStats();
+                const summary = hitSummary(s);
+                const notes = [
+                  s.settled > 0 && s.counts.waiting > 0 ? `${s.counts.waiting} waiting` : null,
+                  s.settled > 0 && s.lowSample ? 'low sample' : null,
+                ].filter(Boolean);
+                return (
+                  <li key={r.id} className="hit-row">
+                    <div className="hit-name">
+                      <span className="hit-ver">v{version.get(r.id)}</span>
+                      <button className="link-btn" onClick={() => openResume(r)} title={`Open ${r.file_name}`}>
+                        {r.file_name}
+                      </button>
+                      <span className="muted small">
+                        {dateFmt.format(new Date(r.created_at))} · {formatSize(r.size_bytes)}
+                      </span>
+                    </div>
+                    <div
+                      className="hit-bar"
+                      role="img"
+                      aria-label={`${r.file_name}: ${s.total} applications. ${summary}. ${segmentText(s, [
+                        'offer', 'interview', 'oa', 'rejected', 'no_response', 'waiting',
+                      ])}`}
+                      onMouseLeave={() => setTip(null)}
+                    >
+                      {SEGMENTS.map((g) => {
+                        const n = g.parts.reduce((t, o) => t + s.counts[o], 0);
+                        if (!n) return null;
+                        const text = segmentText(s, g.parts);
+                        const show = (e: React.SyntheticEvent<HTMLElement>) => {
+                          const el = e.currentTarget;
+                          setTip({ id: r.id, left: el.offsetLeft + el.offsetWidth / 2, text });
+                        };
+                        return (
+                          <span
+                            key={g.key}
+                            className={`seg seg-${g.key}`}
+                            style={{ width: `${(n / max) * 100}%` }}
+                            tabIndex={0}
+                            aria-label={text}
+                            onMouseEnter={show}
+                            onFocus={show}
+                            onBlur={() => setTip(null)}
+                          />
+                        );
+                      })}
+                      {tip?.id === r.id && (
+                        <div className="hit-tip" style={{ left: tip.left }} role="tooltip">
+                          {tip.text}
+                        </div>
+                      )}
+                    </div>
+                    <div className="hit-figure">
+                      <span className={s.settled ? 'hit-value' : 'muted'}>{summary}</span>
+                      {notes.length > 0 && (
+                        <span className="muted small" title={s.lowSample ? `Fewer than ${LOW_SAMPLE} with a result` : undefined}>
+                          {notes.join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
     </section>
   );
