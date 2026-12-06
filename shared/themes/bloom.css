@@ -43,6 +43,11 @@
   --st-ghosted-bg: #fbe2d3;   --st-ghosted: #9a573a;
   --st-rejected-bg: #ede6ea;  --st-rejected: #7d6b77;
 
+  /* Resume results chart: hits are one hue, light (OA) to dark (offer); misses gray; waiting hatched.
+     Checked with the dataviz palette validator (ordinal ramp) against this theme's surface. */
+  --hit-oa: #e3a1bd; --hit-interview: #c0628b; --hit-offer: #86325a;
+  --miss: #ddd2d6; --wait: #9a8c96;
+
   --paper-opacity: 1;
   --primrose-opacity: .95;
 
@@ -73,6 +78,9 @@
     --st-applied-bg: #3d3524;   --st-applied: #eedbb0;
     --st-ghosted-bg: #45302a;   --st-ghosted: #f5c4a6;
     --st-rejected-bg: #2c3330;  --st-rejected: #b9c1bb;
+
+    --hit-oa: #9c4a6f; --hit-interview: #d77fa4; --hit-offer: #f6c6d8;
+    --miss: #3e4a44; --wait: #7d8a82;
 
     --paper-opacity: .5;
     --primrose-opacity: .85;

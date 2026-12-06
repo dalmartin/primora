@@ -15,7 +15,7 @@ const NOW = new Date('2026-10-15T12:00:00Z').getTime();
 const daysAgo = (n: number) => new Date(NOW - n * 86400000).toISOString();
 const app = (id: string, status: Status, applied: number, updated = applied): Application => ({
   id, user_id: 'u', company: id, role: null, url: null, posting_key: id, source: 'manual',
-  status, applied_at: daysAgo(applied), status_updated_at: daysAgo(updated), notes: null, created_at: daysAgo(applied), resume_id: null,
+  status, applied_at: daysAgo(applied), status_updated_at: daysAgo(updated), notes: null, created_at: daysAgo(applied), resume_id: null, furthest_stage: "applied",
 });
 
 test('auto-ghost after 30 days at applied only', () => {
