@@ -1,14 +1,14 @@
-/** Theme switching. Styles live in shared/theme.css + shared/themes/; this only picks one. */
+/** Theme switching. Styles live in shared/theme.css + shared/themes/; this only picks one.
+ *  Light and dark come from the system setting (prefers-color-scheme), not from here. */
 
 export const THEMES = {
-  bloom: { label: 'Bloom', favicon: '/favicon-bloom.svg' },
-  classic: { label: 'Classic', favicon: '/favicon.svg' },
+  sapphire: { label: 'Sapphire', favicon: '/favicon.svg' },
 } as const;
 
 export type ThemeName = keyof typeof THEMES;
 
 /** The theme everyone gets until they pick another one. Change this line to switch the default. */
-export const DEFAULT_THEME: ThemeName = 'bloom';
+export const DEFAULT_THEME: ThemeName = 'sapphire';
 
 const KEY = 'primora:theme';
 

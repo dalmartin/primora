@@ -1,9 +1,16 @@
 /* Components shared by every theme. Colors, radii, shadows and fonts come from tokens
-   (see classic.css for the full list); decorations belong in a theme file, not here. */
+   (see sapphire.css for the full list); decorations belong in a theme file, not here. */
 
 * { box-sizing: border-box; }
-body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--text); }
-h1, h2, h3 { font-family: var(--font-display); }
+body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--text);
+  font-kerning: normal; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 500; letter-spacing: -.005em; line-height: 1.05; text-wrap: balance; }
+/* Engraved-style labels: spaced capitals in the display serif (the fonts carry no true small caps). */
+.caps { font-family: var(--font-display); font-weight: 700; text-transform: uppercase; letter-spacing: .16em;
+  font-variant-numeric: lining-nums; }
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-variant-numeric: lining-nums tabular-nums; }
 
 button, input, select, textarea { font: inherit; color: inherit; }
 input, select, textarea {
@@ -13,13 +20,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 
 .btn {
   border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-control);
-  padding: 7px 12px; cursor: pointer; white-space: nowrap; box-shadow: var(--shadow-control);
+  padding: 7px 12px; cursor: pointer; white-space: nowrap; box-shadow: var(--shadow-control); font-weight: 500; letter-spacing: .01em;
   transition: transform .08s ease-out, box-shadow .08s ease-out, background-color .15s;
 }
-.btn:hover { background: var(--surface-2); }
+.btn:hover { background: var(--surface-2); border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); }
 .btn:active:not(:disabled) { transform: var(--press); box-shadow: var(--shadow-control-pressed); }
 .btn:disabled { opacity: .55; cursor: default; }
-.btn-primary { background: var(--primary-bg); color: var(--primary-text); border-color: var(--primary-border); }
+.btn-primary { background: var(--primary-bg); color: var(--primary-text); border-color: var(--primary-border);
+  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .12em; padding: 8px 16px; }
 .btn-primary:hover { background: var(--primary-bg); filter: brightness(1.05); }
 .btn-ghost { border-color: transparent; background: transparent; box-shadow: none; }
 .btn-ghost:active:not(:disabled) { transform: none; box-shadow: none; }
@@ -28,12 +36,21 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .muted { color: var(--text-muted); }
 .error { color: var(--danger); }
 
-.status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; }
-.st-offer { background: var(--st-offer-bg); color: var(--st-offer); }
-.st-interview { background: var(--st-interview-bg); color: var(--st-interview); }
-.st-oa { background: var(--st-oa-bg); color: var(--st-oa); }
-.st-applied { background: var(--st-applied-bg); color: var(--st-applied); }
-.st-ghosted { background: var(--st-ghosted-bg); color: var(--st-ghosted); }
-.st-rejected { background: var(--st-rejected-bg); color: var(--st-rejected); }
+.status-pill, .status-select { --bg-st: var(--surface); --fg-st: var(--text); --ln-st: var(--border-strong); }
+.st-offer { --bg-st: var(--st-offer-bg); --fg-st: var(--st-offer); --ln-st: var(--st-offer-line); }
+.st-interview { --bg-st: var(--st-interview-bg); --fg-st: var(--st-interview); --ln-st: var(--st-interview-line); }
+.st-oa { --bg-st: var(--st-oa-bg); --fg-st: var(--st-oa); --ln-st: var(--st-oa-line); }
+.st-applied { --bg-st: var(--st-applied-bg); --fg-st: var(--st-applied); --ln-st: var(--st-applied-line); }
+.st-ghosted { --bg-st: var(--st-ghosted-bg); --fg-st: var(--st-ghosted); --ln-st: var(--st-ghosted-line); }
+.st-rejected { --bg-st: var(--st-rejected-bg); --fg-st: var(--st-rejected); --ln-st: var(--st-rejected-line); }
 
-.status-select { border-radius: var(--radius-pill); padding: 3px 8px; font-size: 12px; font-weight: 600; border: none; cursor: pointer; }
+/* Status tags: square boxes with spaced capitals. The ornament (inner rule) is in the theme's ornament file. */
+.status-pill, .status-select { background-color: var(--bg-st); color: var(--fg-st); border: 1px solid var(--ln-st); border-radius: var(--radius-tag, 0);
+  font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; line-height: 1; }
+.status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; }
+.status-select { appearance: none; -webkit-appearance: none; cursor: pointer; padding: 6px 24px 6px 9px; min-width: 112px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 11px top 50%, right 7px top 50%; background-size: 4px 4px; background-repeat: no-repeat; }
+.status-select:hover { border-color: var(--fg-st); }
+.status-select:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status-select option { background: var(--surface); color: var(--text); text-transform: none; letter-spacing: 0; }

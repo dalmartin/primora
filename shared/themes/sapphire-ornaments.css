@@ -1,0 +1,67 @@
+/* Sapphire ornament, all CSS. Remove the import line in ../theme.css and the pages keep working,
+   just plain. To tone it down instead, change the knobs below:
+     --orn-color    line color (mix it toward --bg to fade it)
+     --orn-inset    distance of the inner frame from the panel edge
+     --orn-gap      length of the gap left at each corner of the inner frame
+     --orn-rosette  0 hides the corner rosettes, 1 shows them
+     --orn-jewel    the small ruby set in rosettes and dividers; set it to var(--orn-color) for all-silver
+   Hooks used in the markup: .ornate (framed panel), .ornate.light (frame, no rosettes),
+   .orn-rule (divider with a center lozenge), .monogram (ringed initial), .eyebrow (small-caps label). */
+
+:root {
+  --orn-color: color-mix(in srgb, var(--silver) 70%, transparent);
+  --orn-inset: 7px;
+  --orn-gap: 8px;
+  --orn-rosette: 1;
+  --orn-jewel: var(--ruby);
+}
+
+/* Double frame: the panel border plus a fine inner frame that breaks at the corners, with a small
+   ringed rosette set in each gap.
+   Geometry (all measured from the outer edge of the panel border, so every side is identical):
+   the inner lines are 1px wide and start at --orn-inset; each rosette sits in a box of
+   2 * --orn-inset + 1px pinned to its corner, so its center is exactly on the line centers.
+   Ring radius 4.5px: with the default 7px inset that leaves 2px between ring and border.
+   Content must stay inside the panel padding (scroll inside .scroll-x, never on the panel). */
+.ornate { position: relative; isolation: isolate; }
+.ornate::before, .ornate::after {
+  content: ''; position: absolute; inset: -1px; pointer-events: none; z-index: -1;   /* -1px = over the 1px border: the border box */
+  --c: var(--orn-color); --i: var(--orn-inset); --g: var(--orn-gap);
+  --run: calc(100% - 2 * (var(--i) + var(--g)));
+}
+.ornate::before {
+  background:
+    linear-gradient(var(--c) 0 0) 50% var(--i) / var(--run) 1px no-repeat,
+    linear-gradient(var(--c) 0 0) 50% calc(100% - var(--i)) / var(--run) 1px no-repeat,
+    linear-gradient(var(--c) 0 0) var(--i) 50% / 1px var(--run) no-repeat,
+    linear-gradient(var(--c) 0 0) calc(100% - var(--i)) 50% / 1px var(--run) no-repeat;
+}
+.ornate::after {
+  --box: calc(2 * var(--i) + 1px);
+  --ros: radial-gradient(circle, var(--orn-jewel) 0 1.5px, transparent 2px 3.5px, var(--c) 3.5px 4.5px, transparent 5px);
+  opacity: var(--orn-rosette);
+  background: var(--ros) 0 0 / var(--box) var(--box) no-repeat, var(--ros) 100% 0 / var(--box) var(--box) no-repeat,
+    var(--ros) 0 100% / var(--box) var(--box) no-repeat, var(--ros) 100% 100% / var(--box) var(--box) no-repeat;
+}
+/* Light: one continuous inner rule, no rosettes (popup cards). */
+.ornate.light::before { background: none; inset: calc(var(--orn-light-inset, 4px) - 1px); border: 1px solid var(--orn-color); }
+.ornate.light::after { display: none; }
+
+/* Divider: two hairlines meeting a small open lozenge. */
+.orn-rule { position: relative; height: 9px; border: 0; margin: 4px 0; background:
+  linear-gradient(var(--orn-color) 0 0) 0 50% / calc(50% - 10px) 1px no-repeat,
+  linear-gradient(var(--orn-color) 0 0) 100% 50% / calc(50% - 10px) 1px no-repeat; }
+.orn-rule::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px;
+  border: 1px solid var(--orn-color); transform: translate(-50%, -50%) rotate(45deg);
+  background: radial-gradient(var(--orn-jewel) 0 1.5px, transparent 2px); }
+
+/* Monogram: double ring around the script initial. */
+.monogram { border: 1px solid var(--orn-color); box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--orn-color); }
+.side .monogram { box-shadow: 0 0 0 3px var(--surface-2), 0 0 0 4px var(--orn-color); }
+
+/* Small-caps labels get a short rule after them. */
+.eyebrow::after { content: ''; flex: 1; height: 1px; background: var(--orn-color); min-width: 24px; }
+
+/* Status tags: a fine inner rule inside the box, like an engraved label. */
+.status-pill, .status-select { box-shadow: inset 0 0 0 2px var(--bg-st), inset 0 0 0 3px color-mix(in srgb, var(--ln-st) 75%, transparent); }
+.status-select { padding-left: 10px; }
