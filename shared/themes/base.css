@@ -48,7 +48,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .status-pill, .status-select { background-color: var(--bg-st); color: var(--fg-st); border: 1px solid var(--ln-st); border-radius: var(--radius-tag, 0);
   font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; line-height: 1; }
 .status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; }
-.status-select { appearance: none; -webkit-appearance: none; cursor: pointer; padding: 6px 24px 6px 9px; min-width: 112px;
+.status-select { appearance: none; -webkit-appearance: none; cursor: pointer; padding: 6px 24px 6px 9px; min-width: 136px;   /* fits "Likely ghosted"; Firefox doesn't size selects for letter-spacing */
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
   background-position: right 11px top 50%, right 7px top 50%; background-size: 4px 4px; background-repeat: no-repeat; }
 .status-select:hover { border-color: var(--fg-st); }

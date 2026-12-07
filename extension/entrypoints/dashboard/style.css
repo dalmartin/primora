@@ -207,7 +207,6 @@ th[aria-sort] { color: var(--text); }
   .search-wrap { flex: 1 1 100%; }
   .toolbar .btn-primary { flex: 1; }
   .filter-panel { right: auto; left: 0; width: min(300px, calc(100vw - 24px)); }
-  .status-select { min-width: 0; }
   .search { width: 100%; }
   .table-panel { padding: 6px 12px; }
   .apps thead { display: none; }
