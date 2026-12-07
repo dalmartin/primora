@@ -481,17 +481,20 @@ def main():
             else:
                 d.switch_to.new_window("tab")
                 d.get(f"{base}/dashboard.html")
+            # Desktop size: below 760px the dashboard switches to its phone layout (which hides the email).
+            d.set_window_size(1400, 1000)
             check("dashboard: extension page, not localhost",
                   wait_for(lambda: d.current_url == f"{base}/dashboard.html"), d.current_url)
             body = wait_for(lambda: email in (t := d.find_element(By.TAG_NAME, "body").text) and "Anthropic" in t and t)
             check("dashboard: signed in and lists applications", body, (body or "")[:120].replace("\n", " | "))
-            check("dashboard: rows show their resume", "Resume:" in (body or "") and "Jane Doe Resume.pdf" in (body or ""))
+            resume_cell = wait_for(lambda: d.find_elements(By.XPATH, "//table[contains(@class,'apps')]//td[contains(@class,'c-resume')]//button[normalize-space()='Jane Doe Resume.pdf']"))
+            check("dashboard: rows show their resume", resume_cell)
             # Attach from the dashboard on a row without one (a third, new file).
             no_resume = [r for r in rows(user_id) if not r["resume_id"]]
             check("dashboard: setup has a row without a resume", bool(no_resume), str(len(no_resume)))
             if no_resume:
                 target = no_resume[0]
-                pick = d.find_elements(By.XPATH, f"//li[contains(., {json.dumps(target['company'])})]//input[@type='file']")
+                pick = d.find_elements(By.XPATH, f"//table[contains(@class,'apps')]//tr[contains(., {json.dumps(target['company'])})]//input[@type='file']")
                 pick[0].send_keys(fake_pdf("Jane Doe Resume v3.pdf", "resume C"))
                 got = wait_for(lambda: (r := row_with(user_id, target["posting_key"])) and r["resume_id"] and r)
                 check("dashboard: 'Attach resume' links a resume", got and len(resumes(user_id)) == 3, json.dumps(got)[:160])
@@ -510,7 +513,7 @@ def main():
                 patch_row(user_id, quiet["posting_key"], {"status_updated_at": old})
                 d.refresh()
                 wait_for(lambda: email in d.find_element(By.TAG_NAME, "body").text)
-            d.find_element(By.XPATH, "//button[contains(., 'Resumes')]").click()
+            # The results panel is always shown below the table (no toggle since the Sapphire redesign).
             listed = wait_for(lambda: "Jane Doe Resume v3.pdf" in d.find_element(By.CSS_SELECTOR, ".resume-list").text)
             check("dashboard: Resumes list shows each version once", listed)
             v1_row = lambda: d.find_element(By.XPATH, "//li[contains(@class,'hit-row')][.//button[normalize-space()='Jane Doe Resume.pdf']]")
@@ -523,10 +526,23 @@ def main():
             tip = wait_for(lambda: v1_row().find_element(By.CSS_SELECTOR, ".hit-tip").text)
             check("hits: hovering a segment explains it", tip == "No response: 1", tip)
             d.save_screenshot(str(OUT / "8-dashboard.png"))
+            # Stage checkboxes filter the table; several can be on at once; "Clear all" resets.
+            table_rows = lambda: d.find_elements(By.CSS_SELECTOR, "table.apps tbody tr")
+            total = len(table_rows())
+            stage_box = lambda label: d.find_element(By.XPATH, f"//fieldset[contains(@class,'filters')]//label[contains(., {json.dumps(label)})]//input")
+            stage_box("Rejected").click()
+            only = wait_for(lambda: (rs := table_rows()) and len(rs) < total and rs)
+            statuses = [Select(r.find_element(By.CSS_SELECTOR, "select.status-select")).first_selected_option.get_attribute("value") for r in (only or [])]
+            check("filters: a stage checkbox narrows the table", only and set(statuses) == {"rejected"}, f"{total} -> {statuses}")
+            stage_box("Applied").click()
+            both = wait_for(lambda: len(table_rows()) > len(only or []) and table_rows())
+            check("filters: two stages at once show both", both, str(len(both or [])))
+            d.find_element(By.XPATH, "//button[normalize-space()='Clear all']").click()
+            check("filters: 'Clear all' shows everything again", wait_for(lambda: len(table_rows()) == total), str(len(table_rows())))
             if len(v1) == 2:
                 # The quiet one hears back after counting as no response: set OA from the dashboard.
                 company = quiet["company"]
-                sel = d.find_element(By.XPATH, f"//ul[@class='rows']/li[contains(., {json.dumps(company)})]//select[contains(@class,'status-select')]")
+                sel = d.find_element(By.XPATH, f"//table[contains(@class,'apps')]//tr[contains(., {json.dumps(company)})]//select[contains(@class,'status-select')]")
                 Select(sel).select_by_value("oa")
                 late = wait_for(lambda: "2 / 2 hits · 100%" in v1_row().text and v1_row().text)
                 check("hits: a late OA raises the hit rate", late, (late or "")[:80].replace("\n", " | "))

@@ -30,7 +30,10 @@ export default function App() {
   return (
     <div className="popup">
       <header className="popup-header">
-        <strong className="brand">Primora</strong>
+        <span className="brand">
+          <span className="monogram" aria-hidden="true">P</span>
+          Primora
+        </span>
         {session && (
           <span className="who">
             <span className="muted">{session.user.email}</span>
@@ -64,7 +67,7 @@ function SiteAccess() {
   // Called straight from the click: browsers only show the prompt during a user action.
   const grant = () => void browser.permissions.request({ origins: missing }).then(check);
   return (
-    <section className="card stack site-access">
+    <section className="card ornate light stack site-access">
       <p className="error">Primora can't see some job sites, so applications there won't log on their own.</p>
       <button className="btn btn-primary" onClick={grant}>
         Allow job sites
@@ -192,7 +195,7 @@ function SignedIn({ session }: { session: Session }) {
       {queued > 0 && <p className="muted">{queued} logged application(s) waiting to sync.</p>}
 
       {tab && (
-        <section className="card">
+        <section className="card ornate light">
           <h2>This page</h2>
           {existing ? (
             <AppRow app={existing} onStatus={setStatus} onAlive={stillAlive} />
@@ -202,7 +205,7 @@ function SignedIn({ session }: { session: Session }) {
         </section>
       )}
 
-      <section className="card">
+      <section className="card ornate light">
         <div className="row spread">
           <h2>Top of your list</h2>
           <a className="link" href="#" onClick={openDashboard}>

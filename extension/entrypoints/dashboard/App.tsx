@@ -10,14 +10,14 @@ import {
   TABLE,
   daysSince,
   effectiveStatus,
-  groupByPriority,
   isAutoGhosted,
   parsePostingUrl,
+  sortByPriority,
   urlPostingKey,
   type Application,
+  type Source,
   type Status,
 } from '../../../shared/applications';
-import { THEMES, applyTheme, savedTheme, type ThemeName } from '../../../shared/theme';
 import {
   MAX_RESUME_BYTES,
   RESUMES_TABLE,
@@ -53,7 +53,7 @@ export default function App() {
     };
   }, []);
 
-  if (session === undefined) return <div className="page muted">Loading…</div>;
+  if (session === undefined) return <div className="signin-wrap muted">Loading…</div>;
   return session ? <Dashboard session={session} /> : <SignIn />;
 }
 
@@ -85,14 +85,16 @@ function SignIn() {
   return (
     <div className="signin-wrap">
       <form
-        className="signin card"
+        className="signin panel ornate"
         onSubmit={(e) => {
           e.preventDefault();
           void run('in');
         }}
       >
+        <span className="monogram big" aria-hidden="true">P</span>
         <h1>Primora</h1>
-        <p className="muted">Every application you submit, logged. The promising ones on top.</p>
+        <hr className="orn-rule" />
+        <p className="tagline">Every application you submit, logged. The promising ones on top.</p>
         <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <input
           type="password"
@@ -119,14 +121,73 @@ function SignIn() {
   );
 }
 
+type SortKey = 'company' | 'role' | 'status' | 'applied' | 'source' | 'updated';
+type Sort = { key: SortKey; dir: 1 | -1 };
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: 'company', label: 'Company' },
+  { key: 'role', label: 'Role' },
+  { key: 'status', label: 'Status' },
+  { key: 'applied', label: 'Applied' },
+  { key: 'source', label: 'Source' },
+];
+
+/** Sort a copy. Status sorts by priority (offers first), then newest first, like the old groups. */
+function sortApps(apps: Application[], key: SortKey, dir: 1 | -1): Application[] {
+  const base = sortByPriority(apps);
+  if (key === 'status') return dir === 1 ? base : [...base].reverse();
+  const val = (a: Application): string | number =>
+    key === 'applied' || key === 'updated'
+      ? new Date(key === 'applied' ? a.applied_at : a.status_updated_at).getTime()
+      : key === 'source'
+        ? (SOURCE_LABEL[a.source] ?? a.source).toLowerCase()
+        : (a[key] ?? '').toLowerCase();
+  // Newest first is the natural "ascending" for dates.
+  const d = key === 'applied' || key === 'updated' ? -dir : dir;
+  return base.sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x === '' && y !== '') return 1;
+    if (y === '' && x !== '') return -1;
+    return x < y ? -d : x > y ? d : 0;
+  });
+}
+
+/** The sort menu (the only way to sort on phones, where the table has no header row). */
+const SORT_OPTIONS: { label: string; sort: Sort }[] = [
+  { label: 'Furthest along', sort: { key: 'status', dir: 1 } },
+  { label: 'Newest applied', sort: { key: 'applied', dir: 1 } },
+  { label: 'Oldest applied', sort: { key: 'applied', dir: -1 } },
+  { label: 'Recently updated', sort: { key: 'updated', dir: 1 } },
+  { label: 'Company A–Z', sort: { key: 'company', dir: 1 } },
+  { label: 'Company Z–A', sort: { key: 'company', dir: -1 } },
+];
+
+/** "Applied within" choices, in days; 0 = any time. */
+const WITHIN = [0, 7, 30, 90] as const;
+type Within = (typeof WITHIN)[number];
+const withinLabel = (d: Within) => (d === 0 ? 'Any time' : `Last ${d} days`);
+const sourceLabel = (s: Source) => (s === 'manual' ? 'Added by hand' : (SOURCE_LABEL[s] ?? s));
+
+/** Toggle one value in a Set (returns a new Set, for state). */
+function toggled<T>(set: Set<T>, v: T): Set<T> {
+  const next = new Set(set);
+  if (next.has(v)) next.delete(v);
+  else next.add(v);
+  return next;
+}
+
 function Dashboard({ session }: { session: Session }) {
   const [apps, setApps] = useState<Application[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Status | 'all'>('all');
-  const [adding, setAdding] = useState(false);
+  // Filters. An empty set means "any".
+  const [stages, setStages] = useState<Set<Status>>(new Set());
+  const [sources, setSources] = useState<Set<Source>>(new Set());
+  const [within, setWithin] = useState<Within>(0);
+  const [resumeFilter, setResumeFilter] = useState<string>('any'); // 'any' | 'none' | resume id
+  const [editing, setEditing] = useState<Application | 'new' | null>(null);
   const [resumes, setResumes] = useState<Resume[]>([]);
-  const [showResumes, setShowResumes] = useState(false);
+  const [sort, setSort] = useState<Sort>({ key: 'status', dir: 1 });
+  const search = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     const [a, r] = await Promise.all([
@@ -163,7 +224,19 @@ function Dashboard({ session }: { session: Session }) {
     // Pick up applications the extension logged while this tab was in the background.
     const onFocus = () => void load();
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    // "/" jumps to search, unless you're already typing somewhere.
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !t.closest('input, textarea, select, [contenteditable]')) {
+        e.preventDefault();
+        search.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [load]);
 
   const patch = async (id: string, changes: Partial<Application>) => {
@@ -196,148 +269,413 @@ function Dashboard({ session }: { session: Session }) {
     return c;
   }, [apps]);
 
-  const groups = useMemo(() => {
+  const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const visible = (apps ?? []).filter(
+    const v = (apps ?? []).filter(
       (a) =>
-        (filter === 'all' || effectiveStatus(a) === filter) &&
+        (stages.size === 0 || stages.has(effectiveStatus(a))) &&
+        (sources.size === 0 || sources.has(a.source)) &&
+        (within === 0 || daysSince(a.applied_at) <= within) &&
+        (resumeFilter === 'any' || (resumeFilter === 'none' ? !a.resume_id : a.resume_id === resumeFilter)) &&
         (!q || a.company.toLowerCase().includes(q) || (a.role ?? '').toLowerCase().includes(q)),
     );
-    return groupByPriority(visible);
-  }, [apps, query, filter]);
+    return sortApps(v, sort.key, sort.dir);
+  }, [apps, query, stages, sources, within, resumeFilter, sort]);
+
+  /** Sources that actually appear, so the menu only offers useful choices. */
+  const presentSources = useMemo(
+    () => [...new Set((apps ?? []).map((a) => a.source))].sort((x, y) => sourceLabel(x).localeCompare(sourceLabel(y))),
+    [apps],
+  );
+
+  /** Active filters other than stages, as removable chips. */
+  const chips: { key: string; label: string; clear: () => void }[] = [
+    ...[...sources].map((s) => ({ key: `src-${s}`, label: sourceLabel(s), clear: () => setSources((p) => toggled(p, s)) })),
+    ...(within ? [{ key: 'within', label: withinLabel(within), clear: () => setWithin(0) }] : []),
+    ...(resumeFilter !== 'any'
+      ? [{
+          key: 'resume',
+          label: resumeFilter === 'none' ? 'No resume' : (resumeById.get(resumeFilter)?.file_name ?? 'Resume'),
+          clear: () => setResumeFilter('any'),
+        }]
+      : []),
+  ];
+  const filtered = stages.size > 0 || chips.length > 0 || query.trim() !== '';
+  const clearAll = () => {
+    setStages(new Set());
+    setSources(new Set());
+    setWithin(0);
+    setResumeFilter('any');
+    setQuery('');
+  };
+
+  const saveNew = async (v: FormValues) => {
+    const ref = v.url ? parsePostingUrl(v.url) : null;
+    const { error } = await supabase.from(TABLE).insert({
+      user_id: session.user.id,
+      company: v.company,
+      role: v.role,
+      url: v.url,
+      notes: v.notes,
+      applied_at: v.applied_at,
+      // The ghost clock starts when you applied, not when you logged it.
+      status_updated_at: v.applied_at,
+      status: v.status,
+      posting_key: ref?.key ?? (v.url ? urlPostingKey(v.url) : `manual:${crypto.randomUUID()}`),
+      source: 'manual',
+    });
+    if (error) return error.code === '23505' ? 'You already logged this posting.' : error.message;
+    setEditing(null);
+    void load();
+    return null;
+  };
+
+  const saveEdit = async (app: Application, v: FormValues) => {
+    // Status changed: restart the clock. Untouched since applying: the clock follows the new date.
+    const clock =
+      v.status !== app.status
+        ? { status_updated_at: new Date().toISOString() }
+        : app.status_updated_at === app.applied_at
+          ? { status_updated_at: v.applied_at }
+          : {};
+    await patch(app.id, { ...v, ...clock });
+    setEditing(null);
+    return null;
+  };
+
+  const heading =
+    stages.size === 0
+      ? 'All applications'
+      : stages.size <= 2
+        ? PRIORITY.filter((s) => stages.has(s)).map((s) => STATUS_LABEL[s]).join(' & ')
+        : `${stages.size} stages`;
 
   return (
-    <div className="page">
-      <header className="topbar">
-        <h1>Primora</h1>
-        <div className="row">
-          <ThemePicker />
-          <span className="muted small">{session.user.email}</span>
-          <button className="btn btn-ghost" onClick={() => supabase.auth.signOut()}>
+    <div className="shell">
+      <aside className="side">
+        <div className="brand">
+          <span className="monogram" aria-hidden="true">P</span>
+          <span className="wordmark">Primora</span>
+        </div>
+
+        <fieldset className="filters">
+          <legend className="eyebrow">Stages</legend>
+          <button className="filter" aria-pressed={stages.size === 0} onClick={() => setStages(new Set())}>
+            <span>All</span>
+            <span className="num">{apps?.length ?? 0}</span>
+          </button>
+          {PRIORITY.map((s) => (
+            <label key={s} className={`filter f-${s}`} data-on={stages.has(s) || undefined}>
+              <span>
+                <input
+                  type="checkbox"
+                  className="check"
+                  checked={stages.has(s)}
+                  onChange={() => setStages((p) => toggled(p, s))}
+                />
+                <i className={`dot st-${s}`} aria-hidden="true" />
+                {STATUS_LABEL[s]}
+              </span>
+              <span className="num">{counts[s]}</span>
+            </label>
+          ))}
+        </fieldset>
+
+        <hr className="orn-rule side-rule" />
+
+        <SideResumes resumes={resumes} stats={resumeStats} />
+
+        <div className="side-foot">
+          <span className="muted small who" title={session.user.email}>
+            {session.user.email}
+          </span>
+          <button className="btn btn-ghost small" onClick={() => supabase.auth.signOut()}>
             Sign out
           </button>
         </div>
-      </header>
+      </aside>
 
-      <div className="summary">
-        <button className={`chip ${filter === 'all' ? 'chip-on' : ''}`} onClick={() => setFilter('all')}>
-          All <b>{apps?.length ?? 0}</b>
-        </button>
-        {PRIORITY.map((s) => (
-          <button
-            key={s}
-            className={`chip st-${s} ${filter === s ? 'chip-on' : ''}`}
-            onClick={() => setFilter(filter === s ? 'all' : s)}
-          >
-            {STATUS_LABEL[s]} <b>{counts[s]}</b>
-          </button>
-        ))}
-      </div>
+      <main className="main">
+        <header className="main-head">
+          <div>
+            <h1>{heading}</h1>
+            {apps && (
+              <p className="subtitle">
+                <span className="num">{visible.length}</span> shown
+                {filtered ? <> of <span className="num">{apps.length}</span></> : null}
+                {counts.interview + counts.offer > 0 && (
+                  <>
+                    {' '}· <span className="num">{counts.interview}</span> interviewing ·{' '}
+                    <span className="num">{counts.offer}</span> {counts.offer === 1 ? 'offer' : 'offers'}
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+          <div className="toolbar">
+            <label className="search-wrap">
+              <span className="sr-only">Search</span>
+              <input
+                ref={search}
+                className="search"
+                placeholder="Search company or role"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <kbd aria-hidden="true">/</kbd>
+            </label>
+            <FilterMenu
+              active={chips.length}
+              sources={presentSources}
+              selectedSources={sources}
+              onSource={(s) => setSources((p) => toggled(p, s))}
+              within={within}
+              onWithin={setWithin}
+              resumes={resumes}
+              resumeFilter={resumeFilter}
+              onResume={setResumeFilter}
+            />
+            <label className="sort-wrap">
+              <span className="sr-only">Sort by</span>
+              <select
+                className="sort-select"
+                value={SORT_OPTIONS.findIndex((o) => o.sort.key === sort.key && o.sort.dir === sort.dir)}
+                onChange={(e) => setSort(SORT_OPTIONS[Number(e.target.value)]?.sort ?? sort)}
+              >
+                {SORT_OPTIONS.findIndex((o) => o.sort.key === sort.key && o.sort.dir === sort.dir) === -1 && (
+                  <option value={-1}>Custom sort</option>
+                )}
+                {SORT_OPTIONS.map((o, i) => (
+                  <option key={o.label} value={i}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="btn btn-primary" onClick={() => setEditing('new')}>
+              Add application
+            </button>
+          </div>
+        </header>
 
-      <div className="toolbar">
-        <input
-          className="search"
-          placeholder="Search company or role"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <button className={`btn ${showResumes ? 'chip-on' : ''}`} onClick={() => setShowResumes(!showResumes)}>
-          Resumes <b>{resumes.length}</b>
-        </button>
-        <button className="btn btn-primary" onClick={() => setAdding(true)} disabled={adding}>
-          + Add application
-        </button>
-      </div>
+        {(chips.length > 0 || stages.size > 0) && (
+          <ul className="chips" aria-label="Active filters">
+            {PRIORITY.filter((s) => stages.has(s)).map((s) => (
+              <li key={s}>
+                <button className="chip" onClick={() => setStages((p) => toggled(p, s))} aria-label={`Remove ${STATUS_LABEL[s]}`}>
+                  <i className={`dot st-${s}`} aria-hidden="true" />
+                  {STATUS_LABEL[s]}
+                  <span className="x" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+            {chips.map((c) => (
+              <li key={c.key}>
+                <button className="chip" onClick={c.clear} aria-label={`Remove ${c.label}`}>
+                  {c.label}
+                  <span className="x" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+            <li>
+              <button className="link-btn small" onClick={clearAll}>
+                Clear all
+              </button>
+            </li>
+          </ul>
+        )}
 
-      {showResumes && <ResumeResults resumes={resumes} stats={resumeStats} />}
+        {error && <p className="error">{error}</p>}
 
-      {error && <p className="error">{error}</p>}
-
-      {adding && (
-        <EditForm
-          title="Add an application"
-          onCancel={() => setAdding(false)}
-          onSave={async (v) => {
-            const ref = v.url ? parsePostingUrl(v.url) : null;
-            const { error } = await supabase.from(TABLE).insert({
-              user_id: session.user.id,
-              company: v.company,
-              role: v.role,
-              url: v.url,
-              notes: v.notes,
-              applied_at: v.applied_at,
-              // The ghost clock starts when you applied, not when you logged it.
-              status_updated_at: v.applied_at,
-              status: v.status,
-              posting_key: ref?.key ?? (v.url ? urlPostingKey(v.url) : `manual:${crypto.randomUUID()}`),
-              source: 'manual',
-            });
-            if (error) return error.code === '23505' ? 'You already logged this posting.' : error.message;
-            setAdding(false);
-            void load();
-            return null;
-          }}
-        />
-      )}
-
-      {apps === null ? (
-        <p className="muted">Loading…</p>
-      ) : apps.length === 0 ? (
-        <EmptyState />
-      ) : groups.length === 0 ? (
-        <p className="muted">Nothing matches.</p>
-      ) : (
-        groups.map((g) => (
-          <section key={g.status} className="group">
-            <h2>
-              <span className={`status-pill st-${g.status}`}>{STATUS_LABEL[g.status]}</span>
-              <span className="muted">{g.apps.length}</span>
-            </h2>
-            <ul className="rows">
-              {g.apps.map((a) => (
-                <Row
-                  key={a.id}
-                  app={a}
-                  resume={a.resume_id ? resumeById.get(a.resume_id) : undefined}
-                  onStatus={setStatus}
-                  onPatch={patch}
-                  onDelete={remove}
-                  onAttach={attachResume}
-                />
-              ))}
-            </ul>
+        {apps === null ? (
+          <p className="muted">Loading…</p>
+        ) : apps.length === 0 ? (
+          <EmptyState />
+        ) : (
+          <section className="panel ornate table-panel">
+            <div className="scroll-x">
+            <table className="apps">
+              <thead>
+                <tr>
+                  {COLUMNS.map((c) => (
+                    <th
+                      key={c.key}
+                      className={`c-${c.key}`}
+                      aria-sort={sort.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}
+                    >
+                      <button
+                        className="sort"
+                        onClick={() => setSort((p) => ({ key: c.key, dir: p.key === c.key ? (-p.dir as 1 | -1) : 1 }))}
+                      >
+                        {c.label}
+                        <span className="sort-mark" aria-hidden="true" />
+                      </button>
+                    </th>
+                  ))}
+                  <th className="c-resume">Resume</th>
+                  <th className="c-actions">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((a) => (
+                  <Row
+                    key={a.id}
+                    app={a}
+                    resume={a.resume_id ? resumeById.get(a.resume_id) : undefined}
+                    onStatus={setStatus}
+                    onPatch={patch}
+                    onEdit={() => setEditing(a)}
+                    onDelete={remove}
+                    onAttach={attachResume}
+                  />
+                ))}
+              </tbody>
+            </table>
+            </div>
+            {visible.length === 0 && (
+              <p className="muted none">
+                Nothing matches.{' '}
+                <button className="link-btn" onClick={clearAll}>
+                  Clear filters
+                </button>
+              </p>
+            )}
           </section>
-        ))
+        )}
+
+        <ResumeResults resumes={resumes} stats={resumeStats} />
+      </main>
+
+      {editing && (
+        <EditDialog
+          title={editing === 'new' ? 'Add an application' : 'Edit application'}
+          initial={editing === 'new' ? undefined : editing}
+          onCancel={() => setEditing(null)}
+          onSave={(v) => (editing === 'new' ? saveNew(v) : saveEdit(editing, v))}
+        />
       )}
     </div>
   );
 }
 
-function ThemePicker() {
-  const [theme, setTheme] = useState<ThemeName>(savedTheme);
+/** "Filters" button with a drop-down panel: applied date, source, resume. Closes on outside click or Escape. */
+function FilterMenu(props: {
+  active: number;
+  sources: Source[];
+  selectedSources: Set<Source>;
+  onSource: (s: Source) => void;
+  within: Within;
+  onWithin: (d: Within) => void;
+  resumes: Resume[];
+  resumeFilter: string;
+  onResume: (v: string) => void;
+}) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const d = ref.current;
+      if (!d?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !d.contains(e.target as Node)) d.open = false;
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, []);
   return (
-    <select
-      className="theme-select small"
-      value={theme}
-      aria-label="Theme"
-      onChange={(e) => {
-        const t = e.target.value as ThemeName;
-        applyTheme(t, true);
-        setTheme(t);
-      }}
-    >
-      {(Object.keys(THEMES) as ThemeName[]).map((t) => (
-        <option key={t} value={t}>
-          {THEMES[t].label}
-        </option>
-      ))}
-    </select>
+    <details className="filter-menu" ref={ref}>
+      <summary className="btn">
+        Filters{props.active > 0 && <span className="badge num">{props.active}</span>}
+      </summary>
+      <div className="panel ornate filter-panel">
+        <fieldset>
+          <legend className="eyebrow">Applied</legend>
+          <div className="segmented">
+            {WITHIN.map((d) => (
+              <label key={d} data-on={props.within === d || undefined}>
+                <input type="radio" name="within" checked={props.within === d} onChange={() => props.onWithin(d)} />
+                {d === 0 ? 'Any time' : `${d} days`}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="eyebrow">Source</legend>
+          <div className="check-list">
+            {props.sources.map((s) => (
+              <label key={s}>
+                <input type="checkbox" className="check" checked={props.selectedSources.has(s)} onChange={() => props.onSource(s)} />
+                {sourceLabel(s)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="eyebrow">Resume</legend>
+          <select value={props.resumeFilter} onChange={(e) => props.onResume(e.target.value)}>
+            <option value="any">Any resume</option>
+            <option value="none">No resume attached</option>
+            {props.resumes.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.file_name}
+              </option>
+            ))}
+          </select>
+        </fieldset>
+      </div>
+    </details>
+  );
+}
+
+/** Sidebar summary: one small bar per resume (newest first), linking to the full results. */
+function SideResumes({ resumes, stats }: { resumes: Resume[]; stats: Map<string, ResumeStats> }) {
+  const max = Math.max(1, ...resumes.map((r) => stats.get(r.id)?.total ?? 0));
+  const version = useMemo(() => {
+    const oldest = [...resumes].sort((a, b) => a.created_at.localeCompare(b.created_at));
+    return new Map(oldest.map((r, i) => [r.id, i + 1]));
+  }, [resumes]);
+  return (
+    <section className="side-resumes">
+      <p className="eyebrow">Resumes</p>
+      {resumes.length === 0 ? (
+        <p className="muted small">Saved when you submit an application with one.</p>
+      ) : (
+        <ul>
+          {resumes.slice(0, 4).map((r) => {
+            const s = stats.get(r.id) ?? emptyStats();
+            return (
+              <li key={r.id}>
+                <div className="mini-head">
+                  <span className="mini-name" title={r.file_name}>
+                    <span className="hit-ver">v{version.get(r.id)}</span> {r.file_name}
+                  </span>
+                  <span className="num small muted">{s.rate === null ? '–' : pct(s.rate)}</span>
+                </div>
+                <div className="mini-bar" aria-hidden="true">
+                  {SEGMENTS.map((g) => {
+                    const n = g.parts.reduce((t, o) => t + s.counts[o], 0);
+                    return n ? <span key={g.key} className={`seg seg-${g.key}`} style={{ width: `${(n / max) * 100}%` }} /> : null;
+                  })}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <a className="small" href="#resumes">
+        See all results
+      </a>
+    </section>
   );
 }
 
 function EmptyState() {
   return (
-    <div className="card empty">
+    <div className="panel ornate empty">
       <h2>No applications yet</h2>
       <p className="muted">
         With the extension installed, submit an application on Greenhouse, Ashby, Workday, Eightfold, Indeed or
@@ -400,9 +738,9 @@ function ResumeResults({ resumes, stats }: { resumes: Resume[]; stats: Map<strin
   const max = Math.max(1, ...resumes.map((r) => stats.get(r.id)?.total ?? 0));
 
   return (
-    <section className="card resume-list">
+    <section className="panel ornate resume-list" id="resumes">
       <div className="resume-head">
-        <h2>Resumes</h2>
+        <h2>Resume results</h2>
         {resumes.length > 0 && (
           <>
             <ul className="hit-legend" aria-label="Legend">
@@ -430,6 +768,7 @@ function ResumeResults({ resumes, stats }: { resumes: Resume[]; stats: Map<strin
             yet count as waiting until {GHOST_AFTER_DAYS} days, then as no response.
           </p>
           {table ? (
+            <div className="scroll-x">
             <table className="hit-table">
               <thead>
                 <tr>
@@ -459,6 +798,7 @@ function ResumeResults({ resumes, stats }: { resumes: Resume[]; stats: Map<strin
                 })}
               </tbody>
             </table>
+            </div>
           ) : (
             <ul className="hit-rows">
               {resumes.map((r) => {
@@ -567,6 +907,7 @@ function Row({
   resume,
   onStatus,
   onPatch,
+  onEdit,
   onDelete,
   onAttach,
 }: {
@@ -574,42 +915,20 @@ function Row({
   resume?: Resume;
   onStatus: (id: string, s: Status) => void;
   onPatch: (id: string, c: Partial<Application>) => Promise<void>;
+  onEdit: () => void;
   onDelete: (id: string) => void;
   onAttach: (id: string, f: File) => Promise<string | null>;
 }) {
-  const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const shown = effectiveStatus(app);
   const days = daysSince(app.applied_at);
 
-  if (editing) {
-    return (
-      <li>
-        <EditForm
-          title="Edit application"
-          initial={app}
-          onCancel={() => setEditing(false)}
-          onSave={async (v) => {
-            // Status changed: restart the clock. Untouched since applying: the clock follows the new date.
-            const clock =
-              v.status !== app.status
-                ? { status_updated_at: new Date().toISOString() }
-                : app.status_updated_at === app.applied_at
-                  ? { status_updated_at: v.applied_at }
-                  : {};
-            await onPatch(app.id, { ...v, ...clock });
-            setEditing(false);
-            return null;
-          }}
-        />
-      </li>
-    );
-  }
-
   return (
-    <li className="row-item">
-      <div className="row-main">
-        <div className="company">{app.company}</div>
+    <tr>
+      <td className="c-company">
+        <span className="company">{app.company}</span>
+      </td>
+      <td className="c-role">
         <div className="role">
           {app.url ? (
             <a href={app.url} target="_blank" rel="noreferrer">
@@ -619,33 +938,14 @@ function Row({
             app.role || <span className="muted">Role not set</span>
           )}
         </div>
-        {app.notes && <div className="notes muted small">{app.notes}</div>}
-        <div className="resume-line small">
-          {resume ? (
-            <>
-              <span className="muted">Resume:</span>
-              <button className="link-btn" onClick={() => openResume(resume)} title="Open">
-                {resume.file_name}
-              </button>
-              <ResumePicker label="Change" onPick={(f) => onAttach(app.id, f)} />
-            </>
-          ) : (
-            <ResumePicker label="Attach resume" onPick={(f) => onAttach(app.id, f)} />
-          )}
-        </div>
-      </div>
-      <div className="row-meta muted small">
-        <span title={new Date(app.applied_at).toLocaleString()}>
-          {dateFmt.format(new Date(app.applied_at))} · {days === 0 ? 'today' : `${days}d ago`}
-        </span>
-        <span className="source">{SOURCE_LABEL[app.source] ?? app.source}</span>
-      </div>
-      <div className="row-actions">
+        {app.notes && <div className="notes muted small" title={app.notes}>{app.notes}</div>}
+      </td>
+      <td className="c-status">
         <select
           className={`status-select st-${shown}`}
           value={shown}
           onChange={(e) => onStatus(app.id, e.target.value as Status)}
-          aria-label="Status"
+          aria-label={`Status for ${app.company}`}
         >
           {STATUSES.map((s) => (
             <option key={s} value={s}>
@@ -655,9 +955,9 @@ function Row({
         </select>
         {isAutoGhosted(app) && (
           <span className="ghost-note small">
-            No update in {daysSince(app.status_updated_at)} days{' '}
+            Quiet {daysSince(app.status_updated_at)}d{' '}
             <button
-              className="btn btn-ghost small"
+              className="link-btn"
               title={`Reset the ${GHOST_AFTER_DAYS}-day clock`}
               onClick={() => onPatch(app.id, { status_updated_at: new Date().toISOString() })}
             >
@@ -665,6 +965,29 @@ function Row({
             </button>
           </span>
         )}
+      </td>
+      <td className="c-applied num" title={new Date(app.applied_at).toLocaleString()}>
+        {dateFmt.format(new Date(app.applied_at))}
+        <span className="muted small">{days === 0 ? 'today' : `${days}d ago`}</span>
+      </td>
+      <td className="c-source muted">{SOURCE_LABEL[app.source] ?? app.source}</td>
+      <td className="c-resume">
+        <div className="resume-line small">
+          {resume ? (
+            <>
+              <button className="link-btn" onClick={() => openResume(resume)} title={`Open ${resume.file_name}`}>
+                {resume.file_name}
+              </button>
+              <span className="on-hover">
+                <ResumePicker label="Change" onPick={(f) => onAttach(app.id, f)} />
+              </span>
+            </>
+          ) : (
+            <ResumePicker label="Attach" onPick={(f) => onAttach(app.id, f)} />
+          )}
+        </div>
+      </td>
+      <td className="c-actions">
         {confirmDelete ? (
           <span className="row">
             <button className="btn btn-danger small" onClick={() => onDelete(app.id)}>
@@ -675,8 +998,8 @@ function Row({
             </button>
           </span>
         ) : (
-          <span className="row">
-            <button className="btn btn-ghost small" onClick={() => setEditing(true)}>
+          <span className="row on-hover">
+            <button className="btn btn-ghost small" onClick={onEdit}>
               Edit
             </button>
             <button className="btn btn-ghost small" onClick={() => setConfirmDelete(true)}>
@@ -684,8 +1007,8 @@ function Row({
             </button>
           </span>
         )}
-      </div>
-    </li>
+      </td>
+    </tr>
   );
 }
 
@@ -703,7 +1026,8 @@ function toDateInput(iso: string) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
-function EditForm({
+/** Add / edit form in a modal dialog. Escape or Cancel closes it. */
+function EditDialog({
   title,
   initial,
   onSave,
@@ -722,10 +1046,15 @@ function EditForm({
   const [status, setStatus] = useState<Status>(initial?.status ?? 'applied');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
 
   return (
+    <dialog ref={dialog} className="panel ornate edit-dialog" onClose={onCancel} aria-label={title}>
     <form
-      className="card edit-form"
+      className="edit-form"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -788,5 +1117,6 @@ function EditForm({
         </button>
       </div>
     </form>
+    </dialog>
   );
 }

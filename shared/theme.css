@@ -1,15 +1,13 @@
-/* Primora themes, shared by the dashboard and the extension popup.
+/* Primora theme, shared by the dashboard and the extension popup.
 
    How it fits together:
-   - themes/base.css     components (buttons, inputs, pills). Uses only tokens, no colors.
-   - themes/classic.css  the original look. Also the fallback when no theme is set.
-   - themes/bloom.css    pastel watercolor primroses. Every decoration is scoped to
-                         [data-theme="bloom"], so switching away removes all of it.
+   - themes/base.css                components (buttons, inputs, pills). Uses only tokens, no colors.
+   - themes/sapphire.css            sapphire and silver; every token, light and dark (follows the system).
+   - themes/sapphire-ornaments.css  frames, dividers and the monogram ring. Delete its import line
+                                    below for a plain look; nothing else depends on it.
 
-   Pick the default theme in shared/theme.ts (DEFAULT_THEME). The dashboard also has a
-   picker that remembers your choice per browser.
-   New theme: copy classic.css, rename the selector, change tokens, import it here,
-   and add it to THEMES in shared/theme.ts. */
+   New theme: copy sapphire.css, scope it to :root[data-theme="name"], import it here and add it
+   to THEMES in shared/theme.ts. Bloom and Classic were retired in Dec 2026 (see git history). */
 @import './themes/base.css';
-@import './themes/classic.css';
-@import './themes/bloom.css';
+@import './themes/sapphire.css';
+@import './themes/sapphire-ornaments.css';

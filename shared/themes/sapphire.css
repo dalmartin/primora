@@ -1,0 +1,89 @@
+/* Sapphire: deep sapphire blue and silver, a classical serif for headings and a clean sans for data.
+   Light and dark follow the system setting. This file lists every token a theme can set.
+   Status colors climb a sapphire scale as an application gets further (applied silver, OA pale,
+   interview mid, offer solid sapphire); ghosted fades to pewter; rejected is ruby, the theme's
+   one warm accent (also used for danger and a few ornament jewels). Ornament lives in sapphire-ornaments.css (one import line in
+   ../theme.css: delete it for the plain version). Fonts are bundled in ./sapphire/ (SIL OFL). */
+
+@font-face { font-family: 'Sapphire Display'; src: url('./sapphire/cormorant.woff2') format('woff2'); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: 'Sapphire Display'; src: url('./sapphire/cormorant-italic.woff2') format('woff2'); font-weight: 300 700; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Sapphire Sans'; src: url('./sapphire/figtree.woff2') format('woff2'); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: 'Sapphire Script'; src: url('./sapphire/pinyon.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+
+:root, :root[data-theme="sapphire"] {
+  --font: 'Sapphire Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Sapphire Display', 'Iowan Old Style', Georgia, serif;
+  --font-script: 'Sapphire Script', 'Snell Roundhand', cursive;
+  --radius: 4px;           /* cards, lists */
+  --radius-control: 3px;   /* buttons, inputs */
+  --radius-pill: 999px;    /* status pills, chips */
+
+  --bg: #f3f5f9;
+  --surface: #ffffff;
+  --surface-2: #eaeef5;            /* hover, sidebar */
+  --border: #e1e5ee;               /* dividers */
+  --border-strong: #c9d0dd;        /* card and button outlines */
+  --border-input: #bcc4d4;
+  --text: #0f1a3a;
+  --text-muted: #5a6480;
+  --accent: #1f4fb4;               /* links, focus rings */
+  --primary-bg: #1a3f94;           /* primary button */
+  --primary-text: #ffffff;
+  --primary-border: #12306f;
+  --ruby: #9b1b30;                 /* warm accent: rejected, delete, ornament jewels */
+  --danger: var(--ruby);
+  --silver: #8a94a8;               /* ornament lines, monogram ring */
+
+  --shadow-card: 0 1px 2px rgb(15 26 58 / .05), 0 8px 24px -12px rgb(15 26 58 / .12);
+  --shadow-control: 0 1px 0 rgb(15 26 58 / .04);
+  --shadow-control-pressed: none;
+  --press: translateY(1px);        /* transform on button press */
+
+  /* Status colors (background / text / rule) */
+  --st-offer-bg: #1a3f94;     --st-offer: #ffffff;     --st-offer-line: #12306f;
+  --st-interview-bg: #dce5f9; --st-interview: #163a8c; --st-interview-line: #7f9fe0;
+  --st-oa-bg: #eef2fb;        --st-oa: #2b54ad;        --st-oa-line: #aabfec;
+  --st-applied-bg: #ffffff;   --st-applied: #3b4560;   --st-applied-line: #bcc4d4;
+  --st-ghosted-bg: #f4f5f8;   --st-ghosted: #6b7489;   --st-ghosted-line: #cfd4df;
+  --st-rejected-bg: #f9e6e9;  --st-rejected: #8c1529;  --st-rejected-line: #d99aa5;
+
+  /* Resume results chart: hits are one hue (sapphire), light (OA) to dark (offer); misses gray; waiting hatched. */
+  --hit-oa: #9db8ef; --hit-interview: #3f6fd6; --hit-offer: #163a8c;
+  --miss: #d3d8e3; --wait: #8a94a8;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root, :root[data-theme="sapphire"] {
+    --bg: #0a1230;
+    --surface: #101c44;
+    --surface-2: #0d1739;
+    --border: #1f2e60;
+    --border-strong: #2c3e78;
+    --border-input: #354a8c;
+    --text: #e8ecf4;
+    --text-muted: #9aa6c0;
+    --accent: #8fb0ff;
+    --primary-bg: #c9d2e4;
+    --primary-text: #0a1230;
+    --primary-border: #e8ecf4;
+    --ruby: #ef7086;
+    --silver: #b9c2d4;
+
+    --shadow-card: 0 12px 32px -16px rgb(0 0 0 / .6);
+    --shadow-control: none;
+
+    --st-offer-bg: #c3d4fb;     --st-offer: #0a1230;     --st-offer-line: #e8ecf4;
+    --st-interview-bg: #213f94; --st-interview: #e1e9ff; --st-interview-line: #5a82e6;
+    --st-oa-bg: #16275e;        --st-oa: #a9c1ff;        --st-oa-line: #3b5bb4;
+    --st-applied-bg: #101c44;   --st-applied: #ccd3e3;   --st-applied-line: #3e4f86;
+    --st-ghosted-bg: #0d1739;   --st-ghosted: #8590ab;   --st-ghosted-line: #2c3a66;
+    --st-rejected-bg: #3a1020;  --st-rejected: #ffb3c0;  --st-rejected-line: #a3324a;
+
+    --hit-oa: #2c4ea6; --hit-interview: #5684ea; --hit-offer: #b7ccff;
+    --miss: #2a3760; --wait: #7d89a6;
+
+    color-scheme: dark;
+  }
+}
